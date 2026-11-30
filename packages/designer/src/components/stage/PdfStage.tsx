@@ -72,6 +72,10 @@ export interface PdfStageProps {
   editor?: EditorState
   onEditJson?(path: BlockPath): void
   onFocusProperties?(): void
+  providePdfContext?: boolean
+  fontBaseUrl?: string
+  wasmUrl?: string
+  assets?: Record<string, string>
 }
 
 export function PdfStage({
@@ -82,6 +86,10 @@ export function PdfStage({
   editor,
   onEditJson,
   onFocusProperties,
+  providePdfContext = true,
+  fontBaseUrl = '/fonts',
+  wasmUrl = '/harfbuzz-subset.wasm',
+  assets = PREVIEW_ASSETS,
 }: PdfStageProps) {
   const { effectiveDoc, effectiveData } = useLastGoodPreview(doc, data)
   const scrollRef = useRef<HTMLDivElement | null>(null)
@@ -441,109 +449,117 @@ export function PdfStage({
   const totalPages = Math.max(1, pageCount)
   const safeCurrentPage = Math.min(Math.max(1, currentPage), totalPages)
 
+  const stageContent = (
+    <div className="pdf-stage">
+      {isStaleError && staleError && (
+        <div role="alert" className="pdf-stage__stale-strip">
+          {`PDF ไม่ได้อัปเดต — ${staleError.message}`}
+        </div>
+      )}
+      <div
+        ref={scrollRef}
+        className="pdf-stage__canvas"
+        data-zoom-mode={mode.kind}
+        onScroll={handleScroll}
+      >
+        <PreviewPages
+          effectiveDoc={effectiveDoc}
+          effectiveData={effectiveData}
+          scale={scale}
+          onPageCountChange={handlePageCountChange}
+          renderOverlay={editor ? renderOverlay : undefined}
+          onPagesChange={editor ? handlePagesChange : undefined}
+          onStatusChange={handleStatusChange}
+        />
+      </div>
+
+      <div
+        role="toolbar"
+        aria-label="แถบเครื่องมือตัวอย่าง PDF"
+        className="pdf-stage__toolbar"
+      >
+        <IconButton
+          label="ย้อนกลับ"
+          icon={<UndoIcon />}
+          disabled={!editor?.canUndo}
+          onClick={() => editor?.undo()}
+        />
+        <IconButton
+          label="ทำซ้ำ"
+          icon={<RedoIcon />}
+          disabled={!editor?.canRedo}
+          onClick={() => editor?.redo()}
+        />
+
+        <span className="pdf-stage__divider" aria-hidden="true" />
+
+        <IconButton
+          label="ซูมออก"
+          icon={<MinusIcon />}
+          onClick={handleZoomOut}
+        />
+        <Menu
+          label="โหมดซูม"
+          icon={
+            <span className="pdf-stage__zoom-label">{`${effectivePercent}%`}</span>
+          }
+          items={zoomMenuItems}
+        />
+        <IconButton
+          label="ซูมเข้า"
+          icon={<PlusIcon />}
+          onClick={handleZoomIn}
+        />
+        <IconButton
+          label="พอดีความกว้าง"
+          icon={<FitWidthIcon />}
+          active={mode.kind === 'fit-width'}
+          onClick={handleFitWidth}
+        />
+        <IconButton
+          label="เส้นขอบกระดาษ"
+          icon={<GuidesIcon />}
+          active={showGuides}
+          onClick={handleToggleGuides}
+        />
+
+        <span className="pdf-stage__divider" aria-hidden="true" />
+
+        <span className="pdf-stage__page-indicator" aria-live="polite">
+          {`หน้า ${safeCurrentPage} / ${totalPages}`}
+        </span>
+
+        {effectiveDoc !== null && (
+          <>
+            <span className="pdf-stage__divider" aria-hidden="true" />
+            <PdfDownloadButton
+              doc={effectiveDoc}
+              data={effectiveData}
+              fileName={`${templateName}.pdf`}
+              className="ui-btn ui-btn--ghost pdf-stage__download"
+            >
+              <DownloadIcon size={16} />
+              <span>ดาวน์โหลด PDF</span>
+            </PdfDownloadButton>
+          </>
+        )}
+      </div>
+    </div>
+  )
+
+  if (!providePdfContext && !trackedClient) {
+    return stageContent
+  }
+
   return (
     <ApwPdfProvider
-      fontBaseUrl="/fonts"
-      wasmUrl="/harfbuzz-subset.wasm"
-      assets={PREVIEW_ASSETS}
+      fontBaseUrl={fontBaseUrl}
+      wasmUrl={wasmUrl}
+      assets={assets}
       worker={trackedClient ? undefined : true}
       client={trackedClient}
     >
-      <div className="pdf-stage">
-        {isStaleError && staleError && (
-          <div role="alert" className="pdf-stage__stale-strip">
-            {`PDF ไม่ได้อัปเดต — ${staleError.message}`}
-          </div>
-        )}
-        <div
-          ref={scrollRef}
-          className="pdf-stage__canvas"
-          data-zoom-mode={mode.kind}
-          onScroll={handleScroll}
-        >
-          <PreviewPages
-            effectiveDoc={effectiveDoc}
-            effectiveData={effectiveData}
-            scale={scale}
-            onPageCountChange={handlePageCountChange}
-            renderOverlay={editor ? renderOverlay : undefined}
-            onPagesChange={editor ? handlePagesChange : undefined}
-            onStatusChange={handleStatusChange}
-          />
-        </div>
-
-        <div
-          role="toolbar"
-          aria-label="แถบเครื่องมือตัวอย่าง PDF"
-          className="pdf-stage__toolbar"
-        >
-          <IconButton
-            label="ย้อนกลับ"
-            icon={<UndoIcon />}
-            disabled={!editor?.canUndo}
-            onClick={() => editor?.undo()}
-          />
-          <IconButton
-            label="ทำซ้ำ"
-            icon={<RedoIcon />}
-            disabled={!editor?.canRedo}
-            onClick={() => editor?.redo()}
-          />
-
-          <span className="pdf-stage__divider" aria-hidden="true" />
-
-          <IconButton
-            label="ซูมออก"
-            icon={<MinusIcon />}
-            onClick={handleZoomOut}
-          />
-          <Menu
-            label="โหมดซูม"
-            icon={
-              <span className="pdf-stage__zoom-label">{`${effectivePercent}%`}</span>
-            }
-            items={zoomMenuItems}
-          />
-          <IconButton
-            label="ซูมเข้า"
-            icon={<PlusIcon />}
-            onClick={handleZoomIn}
-          />
-          <IconButton
-            label="พอดีความกว้าง"
-            icon={<FitWidthIcon />}
-            active={mode.kind === 'fit-width'}
-            onClick={handleFitWidth}
-          />
-          <IconButton
-            label="เส้นขอบกระดาษ"
-            icon={<GuidesIcon />}
-            active={showGuides}
-            onClick={handleToggleGuides}
-          />
-
-          <span className="pdf-stage__divider" aria-hidden="true" />
-
-          <span className="pdf-stage__page-indicator" aria-live="polite">
-            {`หน้า ${safeCurrentPage} / ${totalPages}`}
-          </span>
-
-          {effectiveDoc !== null && (
-            <>
-              <span className="pdf-stage__divider" aria-hidden="true" />
-              <PdfDownloadButton
-                doc={effectiveDoc}
-                data={effectiveData}
-                fileName={`${templateName}.pdf`}
-                className="ui-btn ui-btn--ghost pdf-stage__download"
-              >
-                <DownloadIcon size={16} />
-                <span>ดาวน์โหลด PDF</span>
-              </PdfDownloadButton>
-            </>
-          )}
-        </div>
-      </div>
+      {stageContent}
     </ApwPdfProvider>
   )
 }

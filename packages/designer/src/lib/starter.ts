@@ -1,5 +1,5 @@
 import { memo } from '@apw-pdf/templates'
-import type { TemplateRecord } from '../../server/templateStore.js'
+import type { TemplateRecord } from '../types.js'
 
 export function newTemplateRecord(name: string): TemplateRecord {
   const doc = JSON.parse(JSON.stringify(memo.document))

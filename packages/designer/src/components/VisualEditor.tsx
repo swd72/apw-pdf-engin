@@ -48,11 +48,16 @@ export interface VisualEditorProps {
   stageDoc?: unknown | null
   stageData?: unknown | null
   stageClient?: RenderClient
+  providePdfContext?: boolean
 }
 
-const LEFT_TAB_OPTIONS: Array<SegmentedOption<LeftTab>> = [
+const BASE_LEFT_TAB_OPTIONS: Array<SegmentedOption<LeftTab>> = [
   { value: 'outline', label: 'โครงสร้าง' },
   { value: 'data', label: 'ข้อมูล' },
+]
+
+const ALL_LEFT_TAB_OPTIONS: Array<SegmentedOption<LeftTab>> = [
+  ...BASE_LEFT_TAB_OPTIONS,
   { value: 'templates', label: 'เทมเพลต' },
 ]
 
@@ -97,7 +102,12 @@ export function VisualEditor({
   stageDoc,
   stageData,
   stageClient,
+  providePdfContext = true,
 }: VisualEditorProps) {
+  const showTemplatesTab = onSelectTemplate !== undefined
+  const leftTabOptions = showTemplatesTab
+    ? ALL_LEFT_TAB_OPTIONS
+    : BASE_LEFT_TAB_OPTIONS
   const initial = useMemo(() => ({ doc, data }), [doc, data])
 
   const handleStateChange = useCallback(
@@ -182,13 +192,15 @@ export function VisualEditor({
 
   const effectiveStageClient =
     stageClient ??
-    (typeof Worker === 'undefined' ? IDLE_STAGE_CLIENT : undefined)
+    (providePdfContext && typeof Worker === 'undefined'
+      ? IDLE_STAGE_CLIENT
+      : undefined)
 
   const defaultLeft = (
     <div className="workspace-left-panel">
       <div className="workspace-left-panel__tabs">
         <SegmentedControl
-          options={LEFT_TAB_OPTIONS}
+          options={leftTabOptions}
           value={leftTab}
           onChange={setLeftTab}
         />
@@ -208,7 +220,7 @@ export function VisualEditor({
             onChange={state.setData}
           />
         )}
-        {leftTab === 'templates' && (
+        {showTemplatesTab && leftTab === 'templates' && (
           <TemplatesView
             items={templates}
             selected={selectedTemplate}
@@ -229,6 +241,7 @@ export function VisualEditor({
       editor={state}
       onEditJson={handleEditBlockJson}
       onFocusProperties={handleFocusProperties}
+      providePdfContext={providePdfContext}
     />
   )
 
@@ -257,12 +270,14 @@ export function VisualEditor({
         active={leftTab === 'data'}
         onClick={() => setLeftTab('data')}
       />
-      <IconButton
-        label="เทมเพลต"
-        icon={<TableIcon size={16} />}
-        active={leftTab === 'templates'}
-        onClick={() => setLeftTab('templates')}
-      />
+      {showTemplatesTab && (
+        <IconButton
+          label="เทมเพลต"
+          icon={<TableIcon size={16} />}
+          active={leftTab === 'templates'}
+          onClick={() => setLeftTab('templates')}
+        />
+      )}
     </div>
   )
 

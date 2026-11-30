@@ -6,7 +6,8 @@
   "scripts": {
     "build": "pnpm -r build",
     "test": "pnpm -r test",
-    "lint": "eslint \"packages/*/src/**/*.{ts,tsx}\""
+    "lint": "eslint \"packages/*/src/**/*.{ts,tsx}\"",
+    "pack:consumer": "node scripts/pack-for-consumer.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

@@ -1,4 +1,4 @@
-import type { Issue } from './validate.js'
+import type { Issue } from '@apw-pdf/designer'
 import type { TemplateRecord, TemplateSummary } from '../../server/templateStore.js'
 
 export class ApiError extends Error {

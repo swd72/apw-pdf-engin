@@ -8,6 +8,10 @@ import { Chip } from '../../ui/Chip.js'
 
 export interface TopBarProps {
   name: string
+  onNameChange?(next: string): void
+  readOnlyName?: boolean
+  description?: string
+  onDescriptionChange?(next: string): void
   dirty: boolean
   mode: 'visual' | 'json'
   onMode(m: 'visual' | 'json'): void
@@ -17,6 +21,7 @@ export interface TopBarProps {
   statusMessage?: string
   statusTone?: 'idle' | 'saving' | 'success' | 'error'
   jsonIssueCount?: number
+  toolbarExtra?: React.ReactNode
   menu: Array<{
     label: string
     onSelect(): void
@@ -32,6 +37,10 @@ const MODE_OPTIONS: Array<SegmentedOption<'visual' | 'json'>> = [
 
 export function TopBar({
   name,
+  onNameChange,
+  readOnlyName = false,
+  description,
+  onDescriptionChange,
   dirty,
   mode,
   onMode,
@@ -41,6 +50,7 @@ export function TopBar({
   statusMessage,
   statusTone = 'idle',
   jsonIssueCount = 0,
+  toolbarExtra,
   menu,
 }: TopBarProps) {
   return (
@@ -53,9 +63,32 @@ export function TopBar({
         <span className="top-bar__divider" aria-hidden="true">
           /
         </span>
-        <span className="top-bar__template-name" title={name}>
-          {name}
-        </span>
+        {onNameChange !== undefined || readOnlyName ? (
+          <input
+            type="text"
+            aria-label="ชื่อเทมเพลต"
+            placeholder="ชื่อเทมเพลต"
+            className="ui-input top-bar__name-input"
+            value={name}
+            disabled={readOnlyName}
+            readOnly={readOnlyName}
+            onChange={(e) => onNameChange?.(e.target.value)}
+          />
+        ) : (
+          <span className="top-bar__template-name" title={name}>
+            {name}
+          </span>
+        )}
+        {onDescriptionChange !== undefined && (
+          <input
+            type="text"
+            aria-label="คำอธิบายเทมเพลต"
+            placeholder="คำอธิบาย..."
+            className="ui-input top-bar__desc-input"
+            value={description ?? ''}
+            onChange={(e) => onDescriptionChange(e.target.value)}
+          />
+        )}
         {dirty && (
           <span
             className="top-bar__dirty-dot"
@@ -85,6 +118,7 @@ export function TopBar({
             {statusMessage}
           </span>
         )}
+        {toolbarExtra}
         <button
           type="button"
           className="ui-btn ui-btn--primary"
