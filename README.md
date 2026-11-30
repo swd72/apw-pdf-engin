@@ -349,3 +349,94 @@ pnpm publish -r
 ```
 
 > **หมายเหตุ:** ก่อนเผยแพร่เวอร์ชันถัดไปทุกครั้ง ให้ปรับเลข `"version"` ใน `packages/*/package.json` ให้เรียบร้อยก่อนรัน `pnpm publish -r` (`pnpm` จะแปลง dependency ที่เป็น `"workspace:*"` ให้เป็นเลขเวอร์ชันจริงใน tarball โดยอัตโนมัติขณะ publish)
+
+---
+
+## Embedding the designer (`@apw-pdf/designer`)
+
+`@apw-pdf/designer` ships the visual + JSON template editor as an embeddable React component (`<TemplateDesigner>`) with storage delegated to the host application (`value` + `onSave`). All CSS rules are scoped under `.apw-designer` so they do not leak into host styles (e.g. Tailwind Preflight).
+
+### 1. Pack and install via `file:` tarballs
+
+From this repository, pack the 6 browser/designer tarballs and runtime assets into a directory (for example `../consumer-vendor`):
+
+```bash
+pnpm pack:consumer ../consumer-vendor
+```
+
+This builds all packages and writes:
+
+- `apw-pdf-core-0.1.0.tgz`
+- `apw-pdf-fonts-0.1.0.tgz`
+- `apw-pdf-pdf-0.1.0.tgz`
+- `apw-pdf-react-0.1.0.tgz`
+- `apw-pdf-templates-0.1.0.tgz`
+- `apw-pdf-designer-0.1.0.tgz`
+- `assets/fonts/*.ttf`
+- `assets/harfbuzz-subset.wasm`
+- `assets/garuda-placeholder.png`
+
+Copy the tarballs into your consumer repo (e.g. `vendor/apw-pdf/`) and install them using `file:` dependencies in `package.json`:
+
+```json
+{
+  "dependencies": {
+    "@apw-pdf/core": "file:./vendor/apw-pdf/apw-pdf-core-0.1.0.tgz",
+    "@apw-pdf/fonts": "file:./vendor/apw-pdf/apw-pdf-fonts-0.1.0.tgz",
+    "@apw-pdf/pdf": "file:./vendor/apw-pdf/apw-pdf-pdf-0.1.0.tgz",
+    "@apw-pdf/react": "file:./vendor/apw-pdf/apw-pdf-react-0.1.0.tgz",
+    "@apw-pdf/templates": "file:./vendor/apw-pdf/apw-pdf-templates-0.1.0.tgz",
+    "@apw-pdf/designer": "file:./vendor/apw-pdf/apw-pdf-designer-0.1.0.tgz"
+  }
+}
+```
+
+### 2. Copy static assets to `public/`
+
+Copy `assets/fonts/*.ttf` to `public/fonts/`, `assets/harfbuzz-subset.wasm` to `public/harfbuzz-subset.wasm`, and (if using `asset:garuda`) `assets/garuda-placeholder.png` to `public/assets/garuda-placeholder.png`.
+
+### 3. Vite configuration (`optimizeDeps.exclude`)
+
+Exclude `harfbuzzjs` from Vite dependency pre-bundling in `vite.config.ts`:
+
+```ts
+export default defineConfig({
+  optimizeDeps: {
+    exclude: ['harfbuzzjs'],
+  },
+})
+```
+
+### 4. Stylesheet, pdf.js worker setup, and mounting `<TemplateDesigner>`
+
+Import `@apw-pdf/designer/styles.css` and configure `GlobalWorkerOptions.workerSrc` once at app startup (or before mounting the designer):
+
+```tsx
+import { GlobalWorkerOptions } from 'pdfjs-dist'
+import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import '@apw-pdf/designer/styles.css'
+import { TemplateDesigner, type TemplateRecord } from '@apw-pdf/designer'
+
+GlobalWorkerOptions.workerSrc = workerSrc
+
+export function TemplateEditorPage({
+  record,
+  onSave,
+}: {
+  record: TemplateRecord
+  onSave: (next: TemplateRecord) => Promise<void>
+}) {
+  return (
+    <div style={{ height: '100vh' }}>
+      <TemplateDesigner
+        value={record}
+        onSave={onSave}
+        readOnlyName
+        fontBaseUrl="/fonts"
+        wasmUrl="/harfbuzz-subset.wasm"
+        assetBaseUrl="/assets"
+      />
+    </div>
+  )
+}
+```
