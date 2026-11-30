@@ -12,13 +12,19 @@ import {
 import type { DocumentDef } from '@apw-pdf/core'
 import { TemplateDesigner, type TemplateRecord } from './index.js'
 
+const providerSpy = vi.hoisted(() => vi.fn())
+
 vi.mock('@apw-pdf/react', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@apw-pdf/react')>()
   return {
     ...actual,
-    ApwPdfProvider: ({ children }: { children: React.ReactNode }) => (
-      <div data-testid="apw-pdf-provider">{children}</div>
-    ),
+    ApwPdfProvider: (props: {
+      children: React.ReactNode
+      assets?: Record<string, string>
+    }) => {
+      providerSpy(props)
+      return <div data-testid="apw-pdf-provider">{props.children}</div>
+    },
     PdfPreview: () => <div data-testid="pdf-preview-stub" />,
     PdfDownloadButton: ({ children }: { children: React.ReactNode }) => (
       <button type="button">{children}</button>
@@ -51,6 +57,7 @@ function makeRecord(overrides?: Partial<TemplateRecord>): TemplateRecord {
 
 describe('TemplateDesigner', () => {
   beforeEach(() => {
+    providerSpy.mockClear()
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -240,5 +247,41 @@ describe('TemplateDesigner', () => {
 
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
     expect(onSave.mock.calls[0]![0].dataSchema).toEqual(hostSchema)
+  })
+
+  it('passes host-provided assets merged over placeholder garuda and defaults to placeholder when omitted', () => {
+    render(
+      <TemplateDesigner
+        value={makeRecord()}
+        onSave={async () => {}}
+        fontBaseUrl="/fonts"
+        wasmUrl="/harfbuzz-subset.wasm"
+      />,
+    )
+
+    expect(providerSpy).toHaveBeenCalled()
+    expect(providerSpy.mock.calls[0]![0].assets).toEqual({
+      garuda: '/assets/garuda-placeholder.png',
+    })
+
+    providerSpy.mockClear()
+
+    render(
+      <TemplateDesigner
+        value={makeRecord()}
+        onSave={async () => {}}
+        fontBaseUrl="/fonts"
+        wasmUrl="/harfbuzz-subset.wasm"
+        assets={{ garuda: '/x/g.png', logo: '/x/l.png' }}
+      />,
+    )
+
+    expect(providerSpy).toHaveBeenCalled()
+    const receivedAssets = providerSpy.mock.calls[0]![0].assets
+    expect(receivedAssets).toEqual({
+      garuda: '/x/g.png',
+      logo: '/x/l.png',
+    })
+    expect(receivedAssets.garuda).toBe('/x/g.png')
   })
 })

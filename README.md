@@ -435,8 +435,12 @@ export function TemplateEditorPage({
         fontBaseUrl="/fonts"
         wasmUrl="/harfbuzz-subset.wasm"
         assetBaseUrl="/assets"
+        // Optional: map `asset:<code>` keys to URLs (overrides default garuda placeholder)
+        assets={{ garuda: '/api/assets/garuda', logo: '/api/assets/logo' }}
       />
     </div>
   )
 }
 ```
+
+Pass `assets?: Record<string, string>` to override or add `asset:<code>` image URLs (merged over `{ garuda: '<assetBaseUrl>/garuda-placeholder.png' }`, where host values win).
