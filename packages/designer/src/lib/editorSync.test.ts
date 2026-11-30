@@ -140,4 +140,29 @@ describe('editorSync', () => {
     })
     expect(recordWithoutDesc.description).toBe('Template blank-template')
   })
+
+  it('buildSaveRecord keeps non-empty dataSchema and infers when empty', () => {
+    const customSchema = {
+      type: 'object',
+      properties: { x: { type: 'string' } },
+    }
+    const kept = buildSaveRecord({
+      name: 'erp-form',
+      doc: memo.document,
+      data: { other: 123 },
+      dataSchema: customSchema,
+    })
+    expect(kept.dataSchema).toEqual(customSchema)
+
+    const inferred = buildSaveRecord({
+      name: 'erp-form-empty',
+      doc: memo.document,
+      data: { title: 'Hello' },
+      dataSchema: {},
+    })
+    expect(inferred.dataSchema).toEqual({
+      type: 'object',
+      properties: { title: { type: 'string' } },
+    })
+  })
 })

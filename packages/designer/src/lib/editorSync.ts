@@ -1,5 +1,5 @@
 import type { DocumentDef } from '@apw-pdf/core'
-import type { TemplateRecord } from '../../server/templateStore.js'
+import type { TemplateRecord } from '../types.js'
 import { validateDocumentText, type Issue } from './validate.js'
 import { inferJsonSchema } from '../editor/dataModel.js'
 
@@ -22,6 +22,13 @@ export interface BuildSaveRecordParams {
   description?: string
   doc: unknown
   data: unknown
+  dataSchema?: object
+}
+
+function hasNonEmptySchema(schema: object | undefined | null): schema is object {
+  return Boolean(
+    schema && typeof schema === 'object' && Object.keys(schema).length > 0,
+  )
 }
 
 export function buildSaveRecord({
@@ -29,12 +36,15 @@ export function buildSaveRecord({
   description = '',
   doc,
   data,
+  dataSchema,
 }: BuildSaveRecordParams): TemplateRecord {
   return {
     name,
     description: description || `Template ${name}`,
     document: doc,
-    dataSchema: inferJsonSchema(data),
+    dataSchema: hasNonEmptySchema(dataSchema)
+      ? dataSchema
+      : inferJsonSchema(data),
     example: data,
   }
 }
