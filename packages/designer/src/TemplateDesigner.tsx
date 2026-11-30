@@ -28,6 +28,7 @@ export interface TemplateDesignerProps {
   fontBaseUrl: string
   wasmUrl: string
   assetBaseUrl?: string
+  assets?: Record<string, string>
   toolbarExtra?: React.ReactNode
 }
 
@@ -39,6 +40,7 @@ export function TemplateDesigner({
   fontBaseUrl,
   wasmUrl,
   assetBaseUrl,
+  assets,
   toolbarExtra,
 }: TemplateDesignerProps) {
   const [name, setName] = useState(value.name)
@@ -138,8 +140,8 @@ export function TemplateDesigner({
 
   const resolvedAssets = useMemo(() => {
     const base = (assetBaseUrl ?? '/assets').replace(/\/+$/, '')
-    return { garuda: `${base}/garuda-placeholder.png` }
-  }, [assetBaseUrl])
+    return { garuda: `${base}/garuda-placeholder.png`, ...assets }
+  }, [assetBaseUrl, assets])
 
   const handleNameChange = useCallback(
     (next: string) => {
