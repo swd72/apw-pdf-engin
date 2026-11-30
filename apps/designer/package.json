@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@apw-pdf/core": "workspace:*",
+    "@apw-pdf/designer": "workspace:*",
     "@apw-pdf/fonts": "workspace:*",
     "@apw-pdf/mcp": "workspace:*",
     "@apw-pdf/react": "workspace:*",

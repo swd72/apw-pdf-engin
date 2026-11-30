@@ -38,6 +38,9 @@ importers:
       '@apw-pdf/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@apw-pdf/designer':
+        specifier: workspace:*
+        version: link:../../packages/designer
       '@apw-pdf/fonts':
         specifier: workspace:*
         version: link:../../packages/fonts
