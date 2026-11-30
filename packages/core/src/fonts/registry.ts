@@ -123,7 +123,8 @@ export class FontRegistry {
 
     const os2 = face.referenceTable('OS/2') ?? new Uint8Array(0)
     const hhea = face.referenceTable('hhea') ?? new Uint8Array(0)
-    const metrics = readFontMetrics(os2, hhea, upem)
+    const post = face.referenceTable('post') ?? new Uint8Array(0)
+    const metrics = readFontMetrics(os2, hhea, upem, post)
 
     const loaded: LoadedFont = {
       id,

@@ -372,4 +372,83 @@ describe('line placement: alignment, tabs, anchors, Thai Distributed', () => {
     const rightEdge = lastRun.x + lastRun.glyphs.reduce((s, g) => s + g.advance, 0)
     expect(rightEdge).toBeCloseTo(85.04 + 300, 2)
   })
+
+  it('draws fill leader, tab leader, and text-run underline below baseline using post.underlinePosition for THSarabunNew 16pt', async () => {
+    const f = await fonts.get('THSarabunNew', false, false)
+    // THSarabunNew has upem=1000, post.underlinePosition=-35 -> (-(-35) * 16) / 1000 = 0.56pt
+    const expectedOffset = (35 * 16) / f.metrics.upem
+    expect(expectedOffset).toBeCloseTo(0.56, 4)
+
+    // 1. Fill leader
+    const { items: fillItems } = await buildInlineItems(
+      {
+        type: 'paragraph',
+        runs: [
+          { text: 'ชื่อ ' },
+          { fill: 'สมชาย', width: 'toEnd', leader: 'dots' },
+        ],
+      },
+      { fonts, base: baseFont, dictionary: [], path: 'blocks[0]' },
+    )
+    const fillPlaced = placeLine(
+      { items: fillItems, isLast: true, endsWithBreak: false },
+      { x: 85.04, width: 453.54, align: 'left', tab: defaultTabCtx(85.04, 538.58), anchors: createAnchorTable() },
+    )
+    const fillLeader = fillPlaced.shapes.find((s) => s.kind === 'line' && s.dash !== undefined)
+    expect(fillLeader).toBeDefined()
+    if (fillLeader && fillLeader.kind === 'line') {
+      expect(fillLeader.y1).toBeGreaterThan(0)
+      expect(fillLeader.y1).toBeCloseTo(expectedOffset, 4)
+      expect(fillLeader.y2).toBeCloseTo(expectedOffset, 4)
+      expect(fillLeader.width).toBe(0.5)
+    }
+
+    // 2. Tab leader
+    const anchors = createAnchorTable()
+    const tabs = resolveTabStops([{ at: '8cm', align: 'left', leader: 'dots' }], 85.04, anchors, 'blocks[1]')
+    const { items: tabItems } = await buildInlineItems(
+      {
+        type: 'paragraph',
+        runs: [{ text: 'ก' }, { tab: true }, { text: 'ข' }],
+      },
+      { fonts, base: baseFont, dictionary: [], path: 'blocks[1]' },
+    )
+    const tabPlaced = placeLine(
+      { items: tabItems, isLast: true, endsWithBreak: false },
+      {
+        x: 85.04,
+        width: 453.54,
+        align: 'left',
+        tab: { lineStartX: 85.04, tabs, defaultInterval: 36, contentRight: 538.58 },
+        anchors,
+      },
+    )
+    const tabLeader = tabPlaced.shapes.find((s) => s.kind === 'line' && s.dash !== undefined)
+    expect(tabLeader).toBeDefined()
+    if (tabLeader && tabLeader.kind === 'line') {
+      expect(tabLeader.y1).toBeGreaterThan(0)
+      expect(tabLeader.y1).toBeCloseTo(expectedOffset, 4)
+      expect(tabLeader.y2).toBeCloseTo(expectedOffset, 4)
+      expect(tabLeader.width).toBe(0.5)
+    }
+
+    // 3. Text-run underline (word and space) uses the exact same offset
+    const { items: ulItems } = await buildInlineItems(
+      {
+        type: 'paragraph',
+        runs: [{ text: 'ทดสอบ เส้นใต้', underline: true }],
+      },
+      { fonts, base: baseFont, dictionary: [], path: 'blocks[2]' },
+    )
+    const ulPlaced = placeLine(
+      { items: ulItems, isLast: true, endsWithBreak: false },
+      { x: 85.04, width: 453.54, align: 'left', tab: defaultTabCtx(85.04, 538.58), anchors: createAnchorTable() },
+    )
+    const ulLines = ulPlaced.shapes.filter((s): s is Extract<typeof s, { kind: 'line' }> => s.kind === 'line')
+    expect(ulLines.length).toBeGreaterThanOrEqual(2)
+    for (const ul of ulLines) {
+      expect(ul.y1).toBeCloseTo(expectedOffset, 4)
+      expect(ul.y2).toBeCloseTo(expectedOffset, 4)
+    }
+  })
 })

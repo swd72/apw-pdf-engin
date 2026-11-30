@@ -162,6 +162,7 @@ export async function layoutParagraph(
       align,
       tab: baseTabCtx,
       anchors: lineAnchors,
+      baseFont: { font: defaultLoadedFont, size: paraFont.size },
     })
 
     if (runPath !== ctx.path) {

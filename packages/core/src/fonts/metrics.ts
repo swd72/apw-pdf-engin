@@ -17,12 +17,14 @@ export interface FontMetrics {
   hheaAscender: number
   hheaDescender: number
   hheaLineGap: number
+  underlinePosition?: number
 }
 
 export function readFontMetrics(
   os2: Uint8Array,
   hhea: Uint8Array,
   upem: number,
+  post?: Uint8Array,
 ): FontMetrics {
   if (
     (os2.byteLength > 0 && os2.byteLength < 78) ||
@@ -43,6 +45,12 @@ export function readFontMetrics(
   const hheaDescender = hheaView.byteLength >= 10 ? hheaView.getInt16(6, false) : -winDescent
   const hheaLineGap = hheaView.byteLength >= 10 ? hheaView.getInt16(8, false) : 0
 
+  let underlinePosition: number | undefined
+  if (post && post.byteLength >= 10) {
+    const postView = new DataView(post.buffer, post.byteOffset, post.byteLength)
+    underlinePosition = postView.getInt16(8, false)
+  }
+
   return {
     upem,
     winAscent,
@@ -50,7 +58,23 @@ export function readFontMetrics(
     hheaAscender,
     hheaDescender,
     hheaLineGap,
+    underlinePosition,
   }
+}
+
+/**
+ * Computes vertical offset below the baseline (positive = downward in layout coords)
+ * from OpenType `post.underlinePosition` when available, falling back to `sizePt * 0.15`.
+ */
+export function underlineOffset(metrics: FontMetrics, sizePt: number): number {
+  if (
+    metrics.underlinePosition !== undefined &&
+    metrics.underlinePosition !== 0 &&
+    metrics.upem > 0
+  ) {
+    return (-metrics.underlinePosition * sizePt) / metrics.upem
+  }
+  return sizePt * 0.15
 }
 
 export function externalLeading(m: FontMetrics): number {

@@ -1,4 +1,5 @@
 import { ApwPdfError } from '../errors.js'
+import { underlineOffset } from '../fonts/metrics.js'
 import type { LoadedFont } from '../fonts/registry.js'
 import type { TabStop } from '../schema.js'
 import { toPt } from '../units.js'
@@ -257,6 +258,26 @@ function groupGlyphClusters(
   return groups
 }
 
+function emitUnderlineShape(
+  shapes: PlacedShape[],
+  x: number,
+  width: number,
+  it: { font: LoadedFont; size: number; color: string; underline?: boolean | 'dotted' },
+): void {
+  if (!it.underline) return
+  const y = underlineOffset(it.font.metrics, it.size)
+  shapes.push({
+    kind: 'line',
+    x1: x,
+    y1: y,
+    x2: x + width,
+    y2: y,
+    width: it.size * 0.05,
+    dash: it.underline === 'dotted' ? [1, 1] : undefined,
+    color: it.color,
+  })
+}
+
 export function placeLine(
   line: BrokenLine,
   opts: {
@@ -265,6 +286,7 @@ export function placeLine(
     align: 'left' | 'center' | 'right' | 'justify' | 'thaiDistributed'
     tab: TabCtx
     anchors: AnchorTable
+    baseFont?: { font: LoadedFont; size: number }
   },
 ): PlacedLineResult {
   const runs: PlacedRun[] = []
@@ -273,6 +295,16 @@ export function placeLine(
   if (line.items.length === 0) {
     return Object.assign(runs, { runs, shapes })
   }
+
+  const tabFontRef =
+    opts.baseFont ??
+    line.items.find(
+      (it): it is Extract<InlineItem, { font: LoadedFont; size: number }> =>
+        'font' in it && 'size' in it,
+    )
+  const tabLeaderY = tabFontRef
+    ? underlineOffset(tabFontRef.font.metrics, tabFontRef.size)
+    : 16 * 0.15
 
   const tabCtx: TabCtx = {
     ...opts.tab,
@@ -315,9 +347,9 @@ export function placeLine(
         shapes.push({
           kind: 'line',
           x1: cursorX,
-          y1: 0,
+          y1: tabLeaderY,
           x2: targetStartX,
-          y2: 0,
+          y2: tabLeaderY,
           width: 0.5,
           dash: tabStop.leader === 'dots' ? [1, 2] : undefined,
           color: '#000000',
@@ -442,18 +474,7 @@ export function placeLine(
         }
         runs.push(placedRun)
 
-        if (it.underline) {
-          shapes.push({
-            kind: 'line',
-            x1: cursorX,
-            y1: 1.2,
-            x2: cursorX + runW,
-            y2: 1.2,
-            width: it.size * 0.05,
-            dash: it.underline === 'dotted' ? [1, 1] : undefined,
-            color: it.color,
-          })
-        }
+        emitUnderlineShape(shapes, cursorX, runW, it)
 
         cursorX += runW
         continue
@@ -485,18 +506,7 @@ export function placeLine(
           path: it.path,
           underline: it.underline,
         })
-        if (it.underline) {
-          shapes.push({
-            kind: 'line',
-            x1: cursorX,
-            y1: 1.2,
-            x2: cursorX + runW,
-            y2: 1.2,
-            width: it.size * 0.05,
-            dash: it.underline === 'dotted' ? [1, 1] : undefined,
-            color: it.color,
-          })
-        }
+        emitUnderlineShape(shapes, cursorX, runW, it)
         cursorX += runW
         continue
       }
@@ -521,12 +531,13 @@ export function placeLine(
         const fillEndX = fillStartX + fillW
 
         if (it.leader !== 'none' && fillEndX > fillStartX) {
+          const leaderY = underlineOffset(it.font.metrics, it.size)
           shapes.push({
             kind: 'line',
             x1: fillStartX,
-            y1: 0,
+            y1: leaderY,
             x2: fillEndX,
-            y2: 0,
+            y2: leaderY,
             width: 0.5,
             dash: it.leader === 'dots' ? [1, 2] : undefined,
             color: it.color,
