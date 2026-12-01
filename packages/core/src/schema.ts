@@ -355,9 +355,15 @@ export interface SignatureBlock {
   minLinesBefore?: number
 }
 
+/**
+ * Vertical spacer block. `height` accepts a Length, `{ lines: number }`, or
+ * `'fill'` (expands in top-level flow so following blocks end flush with the
+ * bottom margin; multiple `'fill'` spacers on the same page split free space
+ * equally; treated as `0` inside table cells and column blocks).
+ */
 export interface SpacerBlock {
   type: 'spacer'
-  height: Length | { lines: number }
+  height: Length | { lines: number } | 'fill'
 }
 
 export interface LineBlock {
@@ -512,7 +518,7 @@ export const spacerLinesSchema = z.object({ lines: z.number().positive() })
 
 export const spacerBlockSchema = z.object({
   type: z.literal('spacer'),
-  height: z.union([lengthSchema, spacerLinesSchema]),
+  height: z.union([lengthSchema, spacerLinesSchema, z.literal('fill')]),
 })
 
 export const lineBlockSchema = z.object({

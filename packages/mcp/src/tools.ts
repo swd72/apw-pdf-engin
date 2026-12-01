@@ -44,9 +44,12 @@ export const BLOCKS_SECTION = `## Block Types (ชนิดของบล็อ
 { "type": "signature", "name": "{{signer.name}}", "positions": ["{{signer.positions}}"], "startAt": "center", "minLinesBefore": 3 }
 \`\`\`
 
-6. **spacer**:
+6. **spacer**: \`height\` รองรับความยาว (เช่น \`"12pt"\`), จำนวนบรรทัด (\`{ "lines": 2 }\`), หรือ \`"fill"\` (ขยายเต็มพื้นที่ว่างที่เหลือในหน้านั้นเพื่อดันบล็อกถัดไปให้ชิดขอบล่าง; หากมี \`"fill"\` มากกว่า 1 ตัวในหน้าเดียวกันจะแบ่งพื้นที่ว่างเท่า ๆ กัน; หากบล็อกถัดไปไม่พอดีหน้าหรืออยู่ในเซลล์ตาราง/คอลัมน์จะมีค่าเป็น \`0\`)
 \`\`\`json
 { "type": "spacer", "height": "12pt" }
+\`\`\`
+\`\`\`json
+{ "type": "spacer", "height": "fill" }
 \`\`\`
 
 7. **line**:

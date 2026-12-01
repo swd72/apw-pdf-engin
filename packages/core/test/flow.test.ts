@@ -8,6 +8,9 @@ import { createAnchorTable } from '../src/layout/align.js'
 import { paginate, type FlowContext } from '../src/layout/flow.js'
 import { readImageInfo } from '../src/images/info.js'
 import { lineBox } from '../src/fonts/metrics.js'
+import '../src/layout/table.js'
+import '../src/layout/columns.js'
+import '../src/layout/signature.js'
 
 function makeMinimalPng(width: number, height: number): Uint8Array {
   const buf = new Uint8Array(24)
@@ -326,6 +329,267 @@ describe('block flow and pagination', () => {
     )
     await expect(paginate(ctxHugeImg.doc.blocks, ctxHugeImg)).rejects.toThrow(
       expect.objectContaining({ code: 'LIMIT_EXCEEDED' }),
+    )
+  })
+
+  it('fill spacer pushes following blocks flush to content bottom on short body', async () => {
+    const ctx = makeFlowCtx({
+      ...baseDocSpec,
+      blocks: [
+        { type: 'paragraph', text: 'เรื่อง ขอความอนุเคราะห์', spaceAfter: '6pt' },
+        { type: 'paragraph', text: 'จึงเรียนมาเพื่อโปรดพิจารณา' },
+        { type: 'spacer', height: 'fill' },
+        {
+          type: 'signature',
+          startAt: 'center',
+          linesBefore: 4,
+          name: 'นายสมชาย ใจดี',
+          positions: ['ผู้อำนวยการ'],
+        },
+      ],
+    })
+    const pages = await paginate(ctx.doc.blocks, ctx)
+    expect(pages.length).toBe(1)
+
+    const page = pages[0]!
+    const contentBottom = page.content.y + page.content.h
+    const sigBox = page.boxes.find((b) => b.path === 'blocks[3]')!
+    expect(sigBox).toBeDefined()
+    expect(sigBox.y + sigBox.h).toBeCloseTo(contentBottom, 1)
+    expect(Math.abs(sigBox.y + sigBox.h - contentBottom)).toBeLessThanOrEqual(0.5)
+
+    const spacerBox = page.boxes.find((b) => b.path === 'blocks[2]')!
+    expect(spacerBox).toBeDefined()
+    expect(spacerBox.h).toBeGreaterThan(400)
+
+    const f = await ctx.fonts.get('THSarabunNew', false, false)
+    const { height: lineH, ascent } = lineBox(f.metrics, 16, 'single')
+    const glyphs = page.items.filter((it) => it.kind === 'glyphs')
+    const lastGlyph = glyphs[glyphs.length - 1]!
+    if (lastGlyph.kind === 'glyphs') {
+      const lastLineBottom = lastGlyph.y + (lineH - ascent)
+      expect(Math.abs(lastLineBottom - contentBottom)).toBeLessThanOrEqual(0.5)
+    }
+  })
+
+  it('fill spacer collapses to 0 and matches output with no spacer when trailing blocks do not fit', async () => {
+    // Remaining space on page 1 is ~40pt, less than signature (spaceBefore + height = ~85pt)
+    const bodyBlocks = [
+      { type: 'spacer' as const, height: '702pt' },
+      {
+        type: 'paragraph' as const,
+        runs: [
+          { text: 'บรรทัดที่ 1' },
+          { lineBreak: true as const },
+          { text: 'บรรทัดที่ 2' },
+          { lineBreak: true as const },
+          { text: 'บรรทัดที่ 3' },
+          { lineBreak: true as const },
+          { text: 'บรรทัดที่ 4' },
+        ],
+      },
+    ]
+    // Use 30 lines instead so paragraph is long enough to sit before signature
+    const longPara = {
+      type: 'paragraph' as const,
+      runs: Array.from({ length: 33 }, (_, i) => [
+        ...(i > 0 ? [{ lineBreak: true as const }] : []),
+        { text: `เนื้อหาบรรทัดที่ ${i + 1}` },
+      ]).flat(),
+    }
+    const sigBlock = {
+      type: 'signature' as const,
+      startAt: 'center' as const,
+      linesBefore: 4,
+      name: 'นายสมชาย ใจดี',
+      positions: ['ผู้อำนวยการ'],
+      minLinesBefore: 3,
+    }
+
+    const ctxWithFill = makeFlowCtx({
+      ...baseDocSpec,
+      blocks: [longPara, { type: 'spacer', height: 'fill' }, sigBlock],
+    })
+    const pagesWithFill = await paginate(ctxWithFill.doc.blocks, ctxWithFill)
+
+    const ctxWithout = makeFlowCtx({
+      ...baseDocSpec,
+      blocks: [longPara, sigBlock],
+    })
+    const pagesWithout = await paginate(ctxWithout.doc.blocks, ctxWithout)
+
+    expect(pagesWithFill.length).toBe(2)
+    expect(pagesWithFill.length).toBe(pagesWithout.length)
+
+    const spacerBox = pagesWithFill[0]!.boxes.find((b) => b.path === 'blocks[1]')
+    expect(spacerBox).toBeDefined()
+    expect(spacerBox!.h).toBe(0)
+
+    const normalizeItems = (items: typeof pagesWithFill[0]['items']) =>
+      items.map((it) => {
+        if (it.kind === 'glyphs') {
+          const { sourcePath: _sp, ...rest } = it
+          return rest
+        }
+        return it
+      })
+
+    for (let p = 0; p < pagesWithout.length; p++) {
+      expect(normalizeItems(pagesWithFill[p]!.items)).toEqual(
+        normalizeItems(pagesWithout[p]!.items),
+      )
+    }
+
+    // Also test non-signature trailing paragraph that overflows page 1
+    const tailPara = {
+      type: 'paragraph' as const,
+      keepLinesTogether: true,
+      runs: [
+        { text: 'ท้าย 1' },
+        { lineBreak: true as const },
+        { text: 'ท้าย 2' },
+        { lineBreak: true as const },
+        { text: 'ท้าย 3' },
+      ],
+    }
+    const ctxParaWithFill = makeFlowCtx({
+      ...baseDocSpec,
+      blocks: [...bodyBlocks.slice(0, 1), { type: 'spacer', height: 'fill' }, tailPara],
+    })
+    const ctxParaWithout = makeFlowCtx({
+      ...baseDocSpec,
+      blocks: [...bodyBlocks.slice(0, 1), tailPara],
+    })
+    const pagesParaFill = await paginate(ctxParaWithFill.doc.blocks, ctxParaWithFill)
+    const pagesParaNo = await paginate(ctxParaWithout.doc.blocks, ctxParaWithout)
+    expect(pagesParaFill.length).toBe(pagesParaNo.length)
+    for (let p = 0; p < pagesParaNo.length; p++) {
+      expect(normalizeItems(pagesParaFill[p]!.items)).toEqual(
+        normalizeItems(pagesParaNo[p]!.items),
+      )
+    }
+  })
+
+  it('two fill spacers on the same page split free space equally', async () => {
+    const ctx = makeFlowCtx({
+      ...baseDocSpec,
+      blocks: [
+        { type: 'paragraph', text: 'ส่วนบน' },
+        { type: 'spacer', height: 'fill' },
+        { type: 'paragraph', text: 'ส่วนกลาง' },
+        { type: 'spacer', height: 'fill' },
+        { type: 'paragraph', text: 'ส่วนล่าง' },
+      ],
+    })
+    const pages = await paginate(ctx.doc.blocks, ctx)
+    expect(pages.length).toBe(1)
+
+    const page = pages[0]!
+    const contentBottom = page.content.y + page.content.h
+    const spacer1 = page.boxes.find((b) => b.path === 'blocks[1]')!
+    const spacer2 = page.boxes.find((b) => b.path === 'blocks[3]')!
+    const bottomBox = page.boxes.find((b) => b.path === 'blocks[4]')!
+
+    expect(spacer1.h).toBeGreaterThan(200)
+    expect(spacer1.h).toBeCloseTo(spacer2.h, 2)
+    expect(Math.abs(bottomBox.y + bottomBox.h - contentBottom)).toBeLessThanOrEqual(0.5)
+  })
+
+  it('treats fill spacer as 0 height inside table cells and column blocks', async () => {
+    const ctxTableWithFill = makeFlowCtx({
+      ...baseDocSpec,
+      blocks: [
+        {
+          type: 'table',
+          columns: [{ width: '*' }],
+          rows: [
+            [
+              {
+                blocks: [
+                  { type: 'paragraph', text: 'บน' },
+                  { type: 'spacer', height: 'fill' },
+                  { type: 'paragraph', text: 'ล่าง' },
+                ],
+              },
+            ],
+          ],
+        },
+      ],
+    })
+    const ctxTableNoFill = makeFlowCtx({
+      ...baseDocSpec,
+      blocks: [
+        {
+          type: 'table',
+          columns: [{ width: '*' }],
+          rows: [
+            [
+              {
+                blocks: [
+                  { type: 'paragraph', text: 'บน' },
+                  { type: 'paragraph', text: 'ล่าง' },
+                ],
+              },
+            ],
+          ],
+        },
+      ],
+    })
+    const pagesTableFill = await paginate(ctxTableWithFill.doc.blocks, ctxTableWithFill)
+    const pagesTableNoFill = await paginate(ctxTableNoFill.doc.blocks, ctxTableNoFill)
+    expect(pagesTableFill[0]!.boxes.find((b) => b.path === 'blocks[0]')!.h).toBeCloseTo(
+      pagesTableNoFill[0]!.boxes.find((b) => b.path === 'blocks[0]')!.h,
+      4,
+    )
+
+    const ctxColsWithFill = makeFlowCtx({
+      ...baseDocSpec,
+      blocks: [
+        {
+          type: 'columns',
+          columns: [
+            {
+              width: '50%',
+              blocks: [
+                { type: 'paragraph', text: 'ซ้ายบน' },
+                { type: 'spacer', height: 'fill' },
+                { type: 'paragraph', text: 'ซ้ายล่าง' },
+              ],
+            },
+            {
+              width: '50%',
+              blocks: [{ type: 'paragraph', text: 'ขวา' }],
+            },
+          ],
+        },
+      ],
+    })
+    const ctxColsNoFill = makeFlowCtx({
+      ...baseDocSpec,
+      blocks: [
+        {
+          type: 'columns',
+          columns: [
+            {
+              width: '50%',
+              blocks: [
+                { type: 'paragraph', text: 'ซ้ายบน' },
+                { type: 'paragraph', text: 'ซ้ายล่าง' },
+              ],
+            },
+            {
+              width: '50%',
+              blocks: [{ type: 'paragraph', text: 'ขวา' }],
+            },
+          ],
+        },
+      ],
+    })
+    const pagesColsFill = await paginate(ctxColsWithFill.doc.blocks, ctxColsWithFill)
+    const pagesColsNoFill = await paginate(ctxColsNoFill.doc.blocks, ctxColsNoFill)
+    expect(pagesColsFill[0]!.boxes.find((b) => b.path === 'blocks[0]')!.h).toBeCloseTo(
+      pagesColsNoFill[0]!.boxes.find((b) => b.path === 'blocks[0]')!.h,
+      4,
     )
   })
 })
