@@ -6,6 +6,7 @@ import type {
   DocumentDef,
   ParagraphBlock,
   SignatureBlock,
+  SpacerBlock,
   ColumnsBlock,
   EachBlock,
   IfBlock,
@@ -16,6 +17,7 @@ import { PropertiesPanel } from './PropertiesPanel.js'
 import { DocumentSettings } from './DocumentSettings.js'
 import { ParagraphProps } from './types/ParagraphProps.js'
 import { SignatureProps } from './types/SignatureProps.js'
+import { SpacerProps } from './types/SpacerProps.js'
 import { ColumnsProps } from './types/ColumnsProps.js'
 import { RepeatProps } from './types/RepeatProps.js'
 import { ConditionProps } from './types/ConditionProps.js'
@@ -420,5 +422,84 @@ describe('PropertiesPanel and block property editors', () => {
     const textarea = getByLabelText('Block JSON') as HTMLTextAreaElement
     expect(textarea.value).toContain('customWidget')
     expect(getByRole('button', { name: 'Apply' })).not.toBeNull()
+  })
+
+  it('SpacerProps toggles fill height checkbox, hides numeric input, and restores {lines: 1} on uncheck', () => {
+    const onChange = vi.fn()
+    function StatefulSpacerHarness({
+      initialBlock,
+    }: {
+      initialBlock: SpacerBlock
+    }) {
+      const [initial] = useState(() => ({
+        doc: createDoc([initialBlock]),
+        data: EMPTY_DATA,
+      }))
+      const state = useEditorState(initial, onChange)
+      const current =
+        (getBlock(state.doc, FIRST_BLOCK_PATH) as SpacerBlock) ?? initialBlock
+      return <SpacerProps block={current} path={FIRST_BLOCK_PATH} state={state} />
+    }
+
+    const { getByLabelText, queryByLabelText } = render(
+      <StatefulSpacerHarness initialBlock={{ type: 'spacer', height: '12pt' }} />,
+    )
+
+    const initialInput = getByLabelText('Spacer height') as HTMLInputElement
+    expect(initialInput.value).toBe('12')
+
+    const fillCheckbox = getByLabelText(
+      'เต็มพื้นที่ที่เหลือ (fill)',
+    ) as HTMLInputElement
+    expect(fillCheckbox.checked).toBe(false)
+
+    // Checking sets height to "fill" and hides numeric input
+    fireEvent.click(fillCheckbox)
+    expect(fillCheckbox.checked).toBe(true)
+    expect(queryByLabelText('Spacer height')).toBeNull()
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        doc: expect.objectContaining({
+          blocks: [{ type: 'spacer', height: 'fill' }],
+        }),
+      }),
+    )
+
+    // Unchecking restores { lines: 1 } and shows numeric input
+    fireEvent.click(fillCheckbox)
+    expect(fillCheckbox.checked).toBe(false)
+    const linesCheckbox = getByLabelText('Height in lines') as HTMLInputElement
+    expect(linesCheckbox.checked).toBe(true)
+    const restoredInput = getByLabelText('Spacer height') as HTMLInputElement
+    expect(restoredInput.value).toBe('1')
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        doc: expect.objectContaining({
+          blocks: [{ type: 'spacer', height: { lines: 1 } }],
+        }),
+      }),
+    )
+  })
+
+  it('PropertiesPanel renders SpacerProps for fill spacer without numeric input', () => {
+    const block: SpacerBlock = { type: 'spacer', height: 'fill' }
+    const state = createMockEditorState({ blocks: [block] }, ['blocks', 0])
+
+    const { getByLabelText, queryByLabelText } = render(
+      <PropertiesPanel state={state} onOpenTableEditor={vi.fn()} />,
+    )
+
+    const fillCheckbox = getByLabelText(
+      'เต็มพื้นที่ที่เหลือ (fill)',
+    ) as HTMLInputElement
+    expect(fillCheckbox.checked).toBe(true)
+    expect(queryByLabelText('Spacer height')).toBeNull()
+
+    const linesCheckbox = getByLabelText('Height in lines') as HTMLInputElement
+    expect(linesCheckbox.checked).toBe(false)
+    fireEvent.click(linesCheckbox)
+    expect(state.updateBlock).toHaveBeenCalledWith(['blocks', 0], {
+      height: { lines: 1 },
+    })
   })
 })

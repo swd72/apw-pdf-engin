@@ -12,6 +12,19 @@ describe('validateDocumentText and validateJsonText', () => {
     }
   })
 
+  it('validateDocumentText accepts spacer with height "fill"', () => {
+    const doc = {
+      ...memo.document,
+      blocks: [
+        { type: 'paragraph', text: 'ข้อความ' },
+        { type: 'spacer', height: 'fill' },
+        { type: 'paragraph', text: 'ท้ายหน้า' },
+      ],
+    }
+    const result = validateDocumentText(JSON.stringify(doc))
+    expect(result.ok).toBe(true)
+  })
+
   it('returns issue with path for schema-invalid document', () => {
     const badDoc = {
       version: 1,

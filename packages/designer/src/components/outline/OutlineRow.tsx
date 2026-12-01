@@ -63,7 +63,7 @@ export function getOutlineSummary(block: Block): string {
     case 'signature':
       return block.name ?? ''
     case 'spacer':
-      return typeof block.height === 'object'
+      return typeof block.height === 'object' && block.height !== null
         ? `${block.height.lines} บรรทัด`
         : String(block.height ?? '')
     case 'line':
