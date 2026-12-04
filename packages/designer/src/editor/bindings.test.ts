@@ -5,6 +5,7 @@ import {
   scanBindings,
   unresolved,
   scopeAt,
+  extractBoundDataPaths,
   FILTER_NAMES,
 } from './bindings.js'
 
@@ -193,5 +194,32 @@ describe('bindings', () => {
 
     const scope = scopeAt(doc, ['blocks', 0, 'blocks', 0])
     expect(scope).toEqual([{ name: 'u', arrayPath: 'users' }])
+  })
+
+  it('extractBoundDataPaths collects direct paths and resolves loop aliases under selected block', () => {
+    const doc = createDoc([
+      {
+        type: 'columns',
+        columns: [
+          { width: '*', blocks: [{ type: 'paragraph', text: 'ที่ {{ref_no}}' }] },
+          { width: '*', blocks: [{ type: 'paragraph', text: "วันที่ {{date | thaiDate:'long'}}" }] },
+        ],
+      },
+      {
+        type: 'table',
+        columns: [{ width: '*' }],
+        rows: {
+          each: 'lines',
+          as: 'line',
+          cells: [{ text: '{{line.name}} ({{unit.name}})' }],
+        },
+      },
+    ])
+
+    const colLinks = extractBoundDataPaths(doc, ['blocks', 0])
+    expect(colLinks.map((l) => l.dataPath)).toEqual(['ref_no', 'date'])
+
+    const cellLinks = extractBoundDataPaths(doc, ['blocks', 1, 'rows', 'cells', 0])
+    expect(cellLinks.map((l) => l.dataPath)).toEqual(['lines.*.name', 'unit.name'])
   })
 })

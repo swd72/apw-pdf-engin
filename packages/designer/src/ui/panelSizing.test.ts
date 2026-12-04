@@ -153,4 +153,26 @@ describe('panelSizing', () => {
     vi.stubGlobal('localStorage', undefined)
     expect(() => savePanels('any-key', state)).not.toThrow()
   })
+
+  it('clampPanels shrinks the opposite side first when dragging left or right', () => {
+    const draggedLeft = clampPanels(
+      { left: 560, right: 340, leftCollapsed: false, rightCollapsed: false },
+      1100,
+      undefined,
+      'left',
+    )
+    expect(draggedLeft.left).toBe(520)
+    expect(draggedLeft.right).toBe(220)
+    expect(1100 - draggedLeft.left - draggedLeft.right).toBe(360)
+
+    const draggedRight = clampPanels(
+      { left: 320, right: 540, leftCollapsed: false, rightCollapsed: false },
+      1100,
+      undefined,
+      'right',
+    )
+    expect(draggedRight.right).toBe(520)
+    expect(draggedRight.left).toBe(220)
+    expect(1100 - draggedRight.left - draggedRight.right).toBe(360)
+  })
 })

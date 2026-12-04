@@ -260,4 +260,55 @@ describe('PdfStage', () => {
     )
     expect(getByLabelText('โหมดซูม').textContent).toBe(`${expectedPct2}%`)
   })
+
+  it('PdfStage ignores ResizeObserver entries for non-container child elements', () => {
+    let currentWidth = 760
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(
+      () => currentWidth,
+    )
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(900)
+
+    const client: RenderClient = {
+      render: vi.fn(async () => ({
+        id: 1,
+        ok: true as const,
+        bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+        pageCount: 1,
+        warnings: [],
+      })),
+      dispose: vi.fn(),
+    }
+
+    const { getByLabelText } = render(
+      <PdfStage
+        doc={memo.document}
+        data={{}}
+        templateName="memo"
+        client={client}
+      />,
+    )
+
+    const pageWidthPt = pageSizePt(memo.document).width
+    const expectedPct1 = Math.round(
+      ((760 - STAGE_PADDING) / pageWidthPt) * 100,
+    )
+    expect(getByLabelText('โหมดซูม').textContent).toBe(`${expectedPct1}%`)
+
+    currentWidth = 600
+    const foreignTarget = document.createElement('div')
+    act(() => {
+      lastObserverCallback?.(
+        [
+          {
+            target: foreignTarget,
+            contentRect: { width: 600, height: 900 } as DOMRectReadOnly,
+          } as unknown as ResizeObserverEntry,
+        ],
+        {} as ResizeObserver,
+      )
+    })
+
+    // Unchanged because entry.target is not scrollRef.current
+    expect(getByLabelText('โหมดซูม').textContent).toBe(`${expectedPct1}%`)
+  })
 })

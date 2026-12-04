@@ -111,6 +111,7 @@ export function PdfStage({
   } | null>(null)
   const selectedFromOverlayRef = useRef<string | null>(null)
   const lastScrolledKeyRef = useRef<string | null>(null)
+  const lastCanvasCountRef = useRef<number>(0)
 
   const isStaleError = (hasRendered || pages.length > 0) && staleError !== null
 
@@ -143,6 +144,7 @@ export function PdfStage({
     (entry?: ResizeObserverEntry) => {
       const el = scrollRef.current
       if (!el) return
+      if (entry?.target && entry.target !== el) return
       const w =
         el.clientWidth > 0 ? el.clientWidth : (entry?.contentRect?.width ?? 0)
       if (!Number.isFinite(w) || w <= 0) return
@@ -232,9 +234,6 @@ export function PdfStage({
       }
     })
     observer.observe(el)
-    if (el.firstElementChild) {
-      observer.observe(el.firstElementChild)
-    }
     return () => {
       observer.disconnect()
       window.removeEventListener('resize', onWindowResize)
@@ -247,14 +246,17 @@ export function PdfStage({
 
     const syncCanvasCount = () => {
       const count = el.querySelectorAll('canvas').length
-      if (count > 0) {
-        handlePageCountChange(count)
-        const pending = pendingPagesRef.current
-        if (pending && pending.length === count) {
-          setPages((prev) => (prev === pending ? prev : pending))
+      if (count !== lastCanvasCountRef.current) {
+        lastCanvasCountRef.current = count
+        if (count > 0) {
+          handlePageCountChange(count)
+          const pending = pendingPagesRef.current
+          if (pending && pending.length === count) {
+            setPages((prev) => (prev === pending ? prev : pending))
+          }
         }
+        measureContainer()
       }
-      measureContainer()
     }
 
     syncCanvasCount()

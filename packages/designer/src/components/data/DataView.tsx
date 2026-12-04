@@ -10,13 +10,102 @@ import {
   type DataPath,
   type PathInfo,
 } from '../../editor/dataModel.js'
+import {
+  extractBoundDataPaths,
+  type BoundDataLink,
+} from '../../editor/bindings.js'
+import type { BlockPath } from '../../editor/docModel.js'
 import { Menu } from '../../ui/Menu.js'
 import { Chip } from '../../ui/Chip.js'
 
 export interface DataViewProps {
   data: unknown
   doc?: DocumentDef
+  selectedPath?: BlockPath | null
   onChange(next: unknown): void
+}
+
+function segmentMatches(linkSeg: string, itemSeg: string): boolean {
+  if (linkSeg === itemSeg) return true
+  if (linkSeg === '*' && /^\d+$/.test(itemSeg)) return true
+  return false
+}
+
+function matchDataPath(
+  itemPathKey: string,
+  links: BoundDataLink[],
+): 'direct' | 'ancestor' | 'none' {
+  if (!itemPathKey || links.length === 0) return 'none'
+  const itemSegs = itemPathKey.split('.')
+
+  for (const link of links) {
+    const linkSegs = link.dataPath.split('.')
+    if (
+      linkSegs.length === itemSegs.length &&
+      linkSegs.every((l, idx) => segmentMatches(l, itemSegs[idx]!))
+    ) {
+      return 'direct'
+    }
+  }
+
+  for (const link of links) {
+    const linkSegs = link.dataPath.split('.')
+    if (
+      itemSegs.length < linkSegs.length &&
+      itemSegs.every((seg, idx) => segmentMatches(linkSegs[idx]!, seg))
+    ) {
+      return 'ancestor'
+    }
+  }
+
+  return 'none'
+}
+
+function collectAncestorKeysForLinks(data: unknown, links: BoundDataLink[]): string[] {
+  const keys = new Set<string>()
+  if (!data || typeof data !== 'object' || links.length === 0) return []
+
+  function walk(cur: unknown, segs: string[], segIdx: number, prefix: string[]) {
+    if (segIdx >= segs.length - 1) return
+    const seg = segs[segIdx]!
+    if (seg === '*' && Array.isArray(cur)) {
+      cur.forEach((child, idx) => {
+        const nextPrefix = [...prefix, String(idx)]
+        keys.add(nextPrefix.join('.'))
+        walk(child, segs, segIdx + 1, nextPrefix)
+      })
+      return
+    }
+    if (cur && typeof cur === 'object' && !Array.isArray(cur) && seg in cur) {
+      const nextPrefix = [...prefix, seg]
+      keys.add(nextPrefix.join('.'))
+      walk((cur as Record<string, unknown>)[seg], segs, segIdx + 1, nextPrefix)
+    }
+  }
+
+  for (const link of links) {
+    walk(data, link.dataPath.split('.'), 0, [])
+  }
+  return Array.from(keys)
+}
+
+function firstConcreteKey(data: unknown, dataPath: string): string {
+  const segs = dataPath.split('.')
+  let cur: unknown = data
+  const out: string[] = []
+  for (const seg of segs) {
+    if (seg === '*' && Array.isArray(cur)) {
+      out.push('0')
+      cur = cur[0]
+    } else {
+      out.push(seg)
+      cur =
+        cur && typeof cur === 'object' && !Array.isArray(cur)
+          ? (cur as Record<string, unknown>)[seg]
+          : undefined
+    }
+  }
+  return out.join('.')
 }
 
 function collectLoopVars(doc: DocumentDef | undefined): Map<string, string> {
@@ -197,13 +286,91 @@ function TypeChipMenu({
   )
 }
 
-export function DataView({ data, doc, onChange }: DataViewProps) {
+export function DataView({ data, doc, selectedPath, onChange }: DataViewProps) {
   const [renameErrors, setRenameErrors] = useState<Record<string, string>>({})
   const [convertErrors, setConvertErrors] = useState<Record<string, string>>({})
   const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({})
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const bodyRef = useRef<HTMLDivElement | null>(null)
   const keyInputRefs = useRef<Record<string, HTMLInputElement | null>>({})
+  const valueRefs = useRef<Record<string, HTMLElement | null>>({})
+  const rowRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const loopVars = useMemo(() => collectLoopVars(doc), [doc])
+  const linkedItems = useMemo(
+    () => extractBoundDataPaths(doc, selectedPath),
+    [doc, selectedPath],
+  )
+  const selectedKey = selectedPath ? selectedPath.join('.') : ''
+  const linkedSig = `${selectedKey}|${linkedItems.map((l) => l.dataPath).join(',')}`
+  const prevSigRef = useRef<string>('')
+
+  useEffect(() => {
+    if (linkedItems.length === 0) {
+      prevSigRef.current = linkedSig
+      return
+    }
+    const ancestorKeys = collectAncestorKeysForLinks(data, linkedItems)
+    if (ancestorKeys.length > 0) {
+      setCollapsed((prev) => {
+        let changed = false
+        const next = { ...prev }
+        for (const k of ancestorKeys) {
+          if (next[k]) {
+            delete next[k]
+            changed = true
+          }
+        }
+        return changed ? next : prev
+      })
+    }
+    if (prevSigRef.current !== linkedSig) {
+      prevSigRef.current = linkedSig
+      const raf =
+        typeof requestAnimationFrame === 'function'
+          ? requestAnimationFrame
+          : (cb: FrameRequestCallback) => setTimeout(cb, 0)
+      raf(() => {
+        const el = bodyRef.current?.querySelector<HTMLElement>('[data-linked="direct"]')
+        if (el && typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+        }
+      })
+    }
+  }, [linkedSig, linkedItems, data])
+
+  const focusLinkedPath = (link: BoundDataLink) => {
+    const targetKey = firstConcreteKey(data, link.dataPath)
+    const segs = targetKey.split('.')
+    const expandKeys: string[] = []
+    for (let i = 1; i < segs.length; i++) {
+      expandKeys.push(segs.slice(0, i).join('.'))
+    }
+    if (expandKeys.length > 0) {
+      setCollapsed((prev) => {
+        let changed = false
+        const next = { ...prev }
+        for (const k of expandKeys) {
+          if (next[k]) {
+            delete next[k]
+            changed = true
+          }
+        }
+        return changed ? next : prev
+      })
+    }
+    const raf =
+      typeof requestAnimationFrame === 'function'
+        ? requestAnimationFrame
+        : (cb: FrameRequestCallback) => setTimeout(cb, 0)
+    raf(() => {
+      const rowEl = rowRefs.current[targetKey]
+      if (rowEl && typeof rowEl.scrollIntoView === 'function') {
+        rowEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+      }
+      const valEl = valueRefs.current[targetKey] ?? keyInputRefs.current[targetKey]
+      valEl?.focus()
+    })
+  }
 
   const toggleCollapse = (pathKey: string) => {
     setCollapsed((prev) => ({ ...prev, [pathKey]: !prev[pathKey] }))
@@ -330,20 +497,30 @@ export function DataView({ data, doc, onChange }: DataViewProps) {
     path: DataPath,
     type: PathInfo['type'],
   ) => {
+    const pathKey = path.join('.')
     switch (type) {
-      case 'string':
+      case 'string': {
+        const strVal = val as string
         return (
-          <input
+          <textarea
+            ref={(el) => {
+              valueRefs.current[pathKey] = el
+            }}
             aria-label="Value"
-            type="text"
-            className="ui-input data-view__value-input"
-            value={val as string}
+            rows={1}
+            title={strVal}
+            className="ui-input data-view__value-input data-view__value-textarea"
+            value={strVal}
             onChange={(e) => onChange(setAtPath(data, path, e.target.value))}
           />
         )
+      }
       case 'number':
         return (
           <input
+            ref={(el) => {
+              valueRefs.current[pathKey] = el
+            }}
             aria-label="Value"
             type="number"
             className="ui-input data-view__value-input"
@@ -359,6 +536,9 @@ export function DataView({ data, doc, onChange }: DataViewProps) {
       case 'boolean':
         return (
           <select
+            ref={(el) => {
+              valueRefs.current[pathKey] = el
+            }}
             aria-label="Value"
             className="ui-select data-view__value-input"
             value={String(val)}
@@ -401,6 +581,7 @@ export function DataView({ data, doc, onChange }: DataViewProps) {
           const renameErr = renameErrors[itemPathKey]
           const convertErr = convertErrors[itemPathKey]
           const draftKey = keyDrafts[itemPathKey] ?? k
+          const linkState = matchDataPath(itemPathKey, linkedItems)
 
           const menuItems = [
             {
@@ -422,7 +603,20 @@ export function DataView({ data, doc, onChange }: DataViewProps) {
 
           return (
             <div key={k} className="data-view__node">
-              <div className="data-view__row">
+              <div
+                ref={(el) => {
+                  rowRefs.current[itemPathKey] = el
+                }}
+                data-path={itemPathKey}
+                data-linked={linkState === 'none' ? undefined : linkState}
+                className={`data-view__row ${
+                  linkState === 'direct'
+                    ? 'data-view__row--linked'
+                    : linkState === 'ancestor'
+                      ? 'data-view__row--linked-parent'
+                      : ''
+                }`}
+              >
                 <div className="data-view__key-cell">
                   {isCollection ? (
                     <button
@@ -444,6 +638,7 @@ export function DataView({ data, doc, onChange }: DataViewProps) {
                     }}
                     aria-label="Key"
                     type="text"
+                    title={draftKey}
                     className="ui-input data-view__key-input"
                     value={draftKey}
                     onChange={(e) => {
@@ -488,6 +683,11 @@ export function DataView({ data, doc, onChange }: DataViewProps) {
                     }
                   />
                   {renderScalarValue(itemVal, itemPath, itemType)}
+                  {linkState === 'direct' && (
+                    <span className="data-view__link-badge" title="เชื่อมกับบล็อกที่เลือก">
+                      ลิงค์
+                    </span>
+                  )}
                 </div>
 
                 <div className="data-view__actions-cell">
@@ -542,6 +742,7 @@ export function DataView({ data, doc, onChange }: DataViewProps) {
           const isCollection = itemType === 'object' || itemType === 'array'
           const isCollapsed = Boolean(collapsed[itemPathKey])
           const convertErr = convertErrors[itemPathKey]
+          const linkState = matchDataPath(itemPathKey, linkedItems)
 
           const menuItems = [
             {
@@ -557,7 +758,20 @@ export function DataView({ data, doc, onChange }: DataViewProps) {
 
           return (
             <div key={idx} className="data-view__node">
-              <div className="data-view__row">
+              <div
+                ref={(el) => {
+                  rowRefs.current[itemPathKey] = el
+                }}
+                data-path={itemPathKey}
+                data-linked={linkState === 'none' ? undefined : linkState}
+                className={`data-view__row ${
+                  linkState === 'direct'
+                    ? 'data-view__row--linked'
+                    : linkState === 'ancestor'
+                      ? 'data-view__row--linked-parent'
+                      : ''
+                }`}
+              >
                 <div className="data-view__key-cell">
                   {isCollection ? (
                     <button
@@ -625,9 +839,38 @@ export function DataView({ data, doc, onChange }: DataViewProps) {
     <div className="data-panel">
       <div className="panel-header">
         <h2 className="panel-header__title">ข้อมูล</h2>
+        {selectedPath && linkedItems.length > 0 && (
+          <span className="data-view__header-count">
+            ลิงค์ {linkedItems.length} จุด
+          </span>
+        )}
       </div>
 
-      <div className="panel-body data-view">
+      {selectedPath && (
+        <div className="data-view__focus-bar" aria-label="ข้อมูลที่เชื่อมโยงกับบล็อกที่เลือก">
+          {linkedItems.length > 0 ? (
+            <div className="data-view__focus-chips">
+              {linkedItems.map((item) => (
+                <button
+                  key={item.dataPath}
+                  type="button"
+                  title={`โฟกัสไปที่ ${item.displayPath} (${item.expr})`}
+                  className="data-view__focus-chip"
+                  onClick={() => focusLinkedPath(item)}
+                >
+                  {item.displayPath}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="data-view__focus-empty">
+              บล็อกที่เลือกยังไม่ได้เชื่อมตัวแปร
+            </span>
+          )}
+        </div>
+      )}
+
+      <div ref={bodyRef} className="panel-body data-view">
         {data === null || typeof data !== 'object' ? (
           <div className="data-view__empty">
             <p className="data-view__empty-text">ยังไม่มีข้อมูลตัวอย่าง</p>

@@ -217,6 +217,7 @@ export function VisualEditor({
           <DataView
             data={state.data}
             doc={state.doc}
+            selectedPath={state.selectedPath}
             onChange={state.setData}
           />
         )}

@@ -82,8 +82,15 @@ export function clampPanels(
   let overflow = left + right - availSides
 
   if (overflow > 0) {
-    const primary = draggedSide ?? (left >= right ? 'left' : 'right')
-    if (primary === 'left') {
+    if (draggedSide === 'left') {
+      const shrinkRight = Math.min(overflow, Math.max(0, right - sideMin))
+      right -= shrinkRight
+      overflow -= shrinkRight
+      if (overflow > 0) {
+        const shrinkLeft = Math.min(overflow, Math.max(0, left - sideMin))
+        left -= shrinkLeft
+      }
+    } else if (draggedSide === 'right') {
       const shrinkLeft = Math.min(overflow, Math.max(0, left - sideMin))
       left -= shrinkLeft
       overflow -= shrinkLeft
@@ -92,12 +99,23 @@ export function clampPanels(
         right -= shrinkRight
       }
     } else {
-      const shrinkRight = Math.min(overflow, Math.max(0, right - sideMin))
-      right -= shrinkRight
-      overflow -= shrinkRight
-      if (overflow > 0) {
-        const shrinkLeft = Math.min(0, Math.max(0, left - sideMin))
-        left -= Math.min(overflow, Math.max(0, left - sideMin))
+      const primary = left >= right ? 'left' : 'right'
+      if (primary === 'left') {
+        const shrinkLeft = Math.min(overflow, Math.max(0, left - sideMin))
+        left -= shrinkLeft
+        overflow -= shrinkLeft
+        if (overflow > 0) {
+          const shrinkRight = Math.min(overflow, Math.max(0, right - sideMin))
+          right -= shrinkRight
+        }
+      } else {
+        const shrinkRight = Math.min(overflow, Math.max(0, right - sideMin))
+        right -= shrinkRight
+        overflow -= shrinkRight
+        if (overflow > 0) {
+          const shrinkLeft = Math.min(overflow, Math.max(0, left - sideMin))
+          left -= shrinkLeft
+        }
       }
     }
   }

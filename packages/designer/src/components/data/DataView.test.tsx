@@ -154,4 +154,72 @@ describe('DataView', () => {
       'ไม่มีผลในลูป — ข้อความในลูปมาจากรายการของ items',
     )
   })
+
+  it('DataView highlights and auto-expands linked data fields for selectedPath', () => {
+    const onChange = vi.fn()
+    const doc: DocumentDef = {
+      version: 1,
+      page: {
+        size: 'A4',
+        margin: { top: '2cm', bottom: '2cm', left: '3cm', right: '2cm' },
+      },
+      font: { family: 'Sarabun', size: '16pt' },
+      blocks: [
+        {
+          type: 'columns',
+          columns: [
+            { width: '*', blocks: [{ type: 'paragraph', text: 'ที่ {{ref_no}}' }] },
+            { width: '*', blocks: [{ type: 'paragraph', text: 'หน่วยงาน {{unit.name}}' }] },
+          ],
+        },
+        {
+          type: 'table',
+          columns: [{ width: '*' }],
+          rows: {
+            each: 'lines',
+            as: 'line',
+            cells: [{ text: '{{line.title}}' }],
+          },
+        },
+      ],
+    }
+    const data = {
+      ref_no: 'สน.001',
+      unit: { name: 'กลุ่มงานพัสดุ', phone: '2108' },
+      lines: [{ title: 'ถุงมือ' }],
+    }
+
+    const { container, getByLabelText, getByRole, rerender } = render(
+      <DataView data={data} doc={doc} selectedPath={null} onChange={onChange} />,
+    )
+
+    // Collapse unit branch first
+    fireEvent.click(getByLabelText('Toggle unit'))
+
+    // Select columns block -> auto-expands unit and highlights ref_no + unit.name
+    rerender(
+      <DataView data={data} doc={doc} selectedPath={['blocks', 0]} onChange={onChange} />,
+    )
+
+    const refRow = container.querySelector('[data-path="ref_no"]')
+    const unitNameRow = container.querySelector('[data-path="unit.name"]')
+    const unitRow = container.querySelector('[data-path="unit"]')
+    expect(refRow?.getAttribute('data-linked')).toBe('direct')
+    expect(unitNameRow?.getAttribute('data-linked')).toBe('direct')
+    expect(unitRow?.getAttribute('data-linked')).toBe('ancestor')
+    expect(getByRole('button', { name: 'unit.name' })).not.toBeNull()
+
+    // Select loop cell -> highlights lines.*.title -> lines.0.title
+    rerender(
+      <DataView
+        data={data}
+        doc={doc}
+        selectedPath={['blocks', 1, 'rows', 'cells', 0]}
+        onChange={onChange}
+      />,
+    )
+    const lineTitleRow = container.querySelector('[data-path="lines.0.title"]')
+    expect(lineTitleRow?.getAttribute('data-linked')).toBe('direct')
+    expect(getByRole('button', { name: 'lines[].title' })).not.toBeNull()
+  })
 })
