@@ -27,6 +27,7 @@ export interface UnsplittableFragment {
   spaceAfter: number
   keepWithNext?: boolean
   minLinesBefore?: number
+  isFill?: boolean
   path: string
   inst?: string
   splittable: false
@@ -44,6 +45,7 @@ export interface SplittableFragment {
   spaceAfter: number
   keepWithNext?: boolean
   minLinesBefore?: number
+  isFill?: boolean
   minHeadHeight: number
   path: string
   inst?: string
@@ -267,6 +269,22 @@ export async function layoutBlockToFragment(
       return { pageBreak: true }
 
     case 'spacer': {
+      if (block.height === 'fill') {
+        // Fill spacers resolve dynamically in top-level paginate(); table cells and
+        // column blocks call layoutBlockToFragment directly, so height stays 0 there.
+        return {
+          fragment: {
+            height: 0,
+            spaceBefore: 0,
+            spaceAfter: 0,
+            isFill: true,
+            path,
+            ...(block.$inst ? { inst: block.$inst } : {}),
+            splittable: false,
+            items: () => [],
+          },
+        }
+      }
       let h: number
       if (typeof block.height === 'object' && 'lines' in block.height) {
         const f = await ctx.fonts.get(baseFont.family, false, false)
@@ -456,6 +474,38 @@ function minRequiredWithNext(queue: Fragment[], idx: number, fullPageAvail: numb
   return chainHeight <= fullPageAvail + 1e-6 ? chainHeight : pairMin
 }
 
+/**
+ * Computes the height of a top-level `'fill'` spacer at `fragQueue[qIdx]`.
+ * Remaining free space after subtracting all non-fill trailing fragments in the
+ * same flow is split equally across all `'fill'` spacers in `fragQueue[qIdx..]`,
+ * clamped to >= 0 (collapses to 0 if trailing fragments overflow the page).
+ */
+function computeFillSpacerHeight(
+  fragQueue: Fragment[],
+  qIdx: number,
+  availFromCursor: number,
+): number {
+  let fillCount = 1
+  let trailingSpan = 0
+  const lastIdx = fragQueue.length - 1
+  for (let i = qIdx + 1; i <= lastIdx; i++) {
+    const f = fragQueue[i]!
+    if (f.isFill) {
+      fillCount++
+      continue
+    }
+    trailingSpan += f.spaceBefore + f.height
+    if (i < lastIdx) {
+      trailingSpan += f.spaceAfter
+    }
+  }
+  const freeSpace = availFromCursor - trailingSpan
+  if (freeSpace <= 0) {
+    return 0
+  }
+  return freeSpace / fillCount
+}
+
 export async function paginate(
   blocks: ResolvedBlock[],
   ctx: FlowContext,
@@ -545,6 +595,7 @@ export async function paginate(
 
   function pullPrecedingLines(minLines: number, sigFrag: Fragment): Fragment[] {
     const pulledFrags: Fragment[] = []
+    const skippedFillEntries: PlacedPageEntry[] = []
     let needed = minLines
     const nextPageAvail = pageBottom() - ctx.bodyTop(pageIndex + 1)
     const remainingPullHeight = Math.max(0, nextPageAvail - sigFrag.spaceBefore - sigFrag.height)
@@ -552,7 +603,13 @@ export async function paginate(
 
     while (needed > 0 && pageEntries.length > 0) {
       const lastEntry = pageEntries[pageEntries.length - 1]!
-      const canPullAll = pageEntries.length > 1
+      if (lastEntry.frag.isFill && lastEntry.frag.height === 0) {
+        skippedFillEntries.unshift(pageEntries.pop()!)
+        continue
+      }
+      const canPullAll = pageEntries.some(
+        (e, idx) => idx < pageEntries.length - 1 && !(e.frag.isFill && e.frag.height === 0),
+      )
       const pLines = lastEntry.frag.paraLines
       if (pLines && pLines.length > 0) {
         const shouldPullWhole = pLines.length <= needed || pLines.length - needed < 2
@@ -672,6 +729,18 @@ export async function paginate(
       break
     }
 
+    if (skippedFillEntries.length > 0) {
+      if (pulledFrags.length === 0) {
+        pageEntries.push(...skippedFillEntries)
+      } else if (pageEntries.length > 0) {
+        const last = pageEntries[pageEntries.length - 1]!
+        const tailY = Math.min(last.yTop + last.frag.height + last.frag.spaceAfter, pageBottom())
+        for (const skipped of skippedFillEntries) {
+          pageEntries.push({ ...skipped, yTop: tailY })
+        }
+      }
+    }
+
     return pulledFrags
   }
 
@@ -730,7 +799,21 @@ export async function paginate(
     let qIdx = 0
     while (qIdx < fragQueue.length) {
       const frag = fragQueue[qIdx]!
-      const isPageEmpty = pageEntries.length === 0
+      if (frag.isFill) {
+        const availFromCursor = pageBottom() - cursorY
+        const fillH = computeFillSpacerHeight(fragQueue, qIdx, availFromCursor)
+        const placedFrag: Fragment = { ...frag, height: fillH }
+        const yTop = Math.min(cursorY, pageBottom())
+        pageEntries.push({ frag: placedFrag, yTop, effectiveSpaceBefore: 0 })
+        if (fillH > 0) {
+          cursorY = yTop + fillH
+          atAutoBreakTop = false
+        }
+        qIdx++
+        continue
+      }
+
+      const isPageEmpty = pageEntries.every((e) => e.frag.isFill && e.frag.height === 0)
       const effectiveBefore = isPageEmpty && atAutoBreakTop ? 0 : frag.spaceBefore
       const fullPageAvail = pageBottom() - ctx.bodyTop(pageIndex)
       const avail = pageBottom() - (cursorY + effectiveBefore)

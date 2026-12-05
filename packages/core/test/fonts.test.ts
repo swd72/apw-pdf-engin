@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { FontRegistry } from '../src/fonts/registry.js'
-import { singleLineHeight, lineBox } from '../src/fonts/metrics.js'
+import { singleLineHeight, lineBox, underlineOffset } from '../src/fonts/metrics.js'
 import { testFontProvider } from './helpers/fonts.js'
 import type { FontProvider } from '../src/fonts/provider.js'
 import { ApwPdfError } from '../src/errors.js'
@@ -19,7 +19,44 @@ describe('font registry, metrics, and shaping', () => {
       hheaAscender: 844,
       hheaDescender: -457,
       hheaLineGap: 30,
+      underlinePosition: -35,
     })
+    expect(underlineOffset(f.metrics, 16)).toBeCloseTo(0.56, 4)
+
+    const psk = await reg.get('THSarabunPSK', false, false)
+    expect(psk.metrics.underlinePosition).toBe(-35)
+    expect(underlineOffset(psk.metrics, 16)).toBeCloseTo(0.56, 4)
+  })
+
+  it('computes underlineOffset from post.underlinePosition and falls back to size * 0.15', () => {
+    expect(
+      underlineOffset(
+        {
+          upem: 1000,
+          winAscent: 850,
+          winDescent: 250,
+          hheaAscender: 850,
+          hheaDescender: -250,
+          hheaLineGap: 30,
+          underlinePosition: -100,
+        },
+        16,
+      ),
+    ).toBeCloseTo(1.6, 4)
+
+    expect(
+      underlineOffset(
+        {
+          upem: 1000,
+          winAscent: 850,
+          winDescent: 250,
+          hheaAscender: 850,
+          hheaDescender: -250,
+          hheaLineGap: 30,
+        },
+        16,
+      ),
+    ).toBeCloseTo(2.4, 4)
   })
 
   it('single line height follows GDI formula', () => {

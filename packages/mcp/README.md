@@ -35,6 +35,8 @@ pnpm add @apw-pdf/mcp
 
 - `APW_PDF_OUTPUT_DIR` *(required)*: Directory where `render_pdf` may write output `.pdf` files.
 - `APW_PDF_TEMPLATE_DIR` *(optional)*: Directory for custom `.json` templates (required to use `save_template`).
+- `APW_PDF_IMAGE_BASE_DIR` *(optional)*: Base directory for resolving relative local image paths.
+- `APW_PDF_ALLOW_REMOTE_IMAGES` *(optional)*: Comma-separated list of allowed remote image hostnames. When non-empty, `render_pdf` and `render_page_png` advertise `openWorldHint: true`.
 
 ## Exposed Tools
 
@@ -42,9 +44,25 @@ pnpm add @apw-pdf/mcp
 - `list_templates` — List all built-in and saved templates.
 - `get_template` — Get a built-in or saved template definition, its `dataSchema`, and example data.
 - `validate_document` — Validate a document or template name against input data.
-- `render_pdf` — Render a document or template with data to a PDF file inside `APW_PDF_OUTPUT_DIR`.
+- `render_pdf` — Render a document or template with data to a PDF file inside `APW_PDF_OUTPUT_DIR` (may overwrite an existing file with the same `fileName`).
 - `render_page_png` — Render a specific page of a document or template to PNG (up to 200 DPI) for visual inspection.
-- `save_template` — Validate and save a custom JSON template into `APW_PDF_TEMPLATE_DIR`.
+- `save_template` — Validate and save a custom JSON template into `APW_PDF_TEMPLATE_DIR` (can replace an existing template when `overwrite` is `true`).
+
+## Tool Safety Annotations
+
+All 7 tools declare the 4 standard MCP boolean hint annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`):
+
+| Tool | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` | Notes |
+|---|---|---|---|---|---|
+| `describe_schema` | `true` | `false` | `true` | `false` | Static schema & standards guide |
+| `list_templates` | `true` | `false` | `true` | `false` | Reads template directory only |
+| `get_template` | `true` | `false` | `true` | `false` | Reads single template only |
+| `validate_document` | `true` | `false` | `true` | `false` | Pure in-memory validation |
+| `render_page_png` | `true` | `false` | `true` | `false` / `true`* | Returns base64 PNG in memory without writing to disk |
+| `render_pdf` | `false` | `true` | `false` | `false` / `true`* | Writes `.pdf` to `APW_PDF_OUTPUT_DIR`; can overwrite same `fileName` or create timestamped files |
+| `save_template` | `false` | `true` | `true` | `false` | Writes `.json` to `APW_PDF_TEMPLATE_DIR`; replaces existing template when `overwrite: true` |
+
+*\*`openWorldHint` is `false` by default and becomes `true` for `render_pdf` and `render_page_png` only when `APW_PDF_ALLOW_REMOTE_IMAGES` is configured.*
 
 ## Documentation
 

@@ -183,4 +183,37 @@ describe('schema', () => {
       }),
     ).toThrow(expect.objectContaining({ code: 'SCHEMA_INVALID' }))
   })
+
+  it('accepts spacer height "fill" and rejects unknown spacer height strings or extra keys', () => {
+    const ok = parseDocument({
+      ...baseDoc,
+      blocks: [{ type: 'spacer', height: 'fill' }],
+    })
+    expect(ok.blocks[0]).toEqual({ type: 'spacer', height: 'fill' })
+    expect(documentSchema.safeParse(ok).success).toBe(true)
+
+    expect(() =>
+      parseDocument({
+        ...baseDoc,
+        blocks: [{ type: 'spacer', height: 'auto' }],
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: 'SCHEMA_INVALID',
+        path: 'blocks[0].height',
+      }),
+    )
+
+    expect(() =>
+      parseDocument({
+        ...baseDoc,
+        blocks: [{ type: 'spacer', height: 'fill', extra: true }],
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: 'UNKNOWN_KEY',
+        path: 'blocks[0].extra',
+      }),
+    )
+  })
 })

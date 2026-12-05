@@ -249,4 +249,34 @@ describe('paragraph layout', () => {
       expect(leader.x2).toBeCloseTo(contentLeft + contentWidth, 2)
     }
   })
+
+  it('uses paragraph base font for tab leader even when preceding run has larger size', async () => {
+    const { layout } = await layoutParagraph(
+      {
+        type: 'paragraph',
+        tabs: [{ at: '8cm', align: 'left', leader: 'dots' }],
+        runs: [
+          { text: 'หัวข้อ', bold: true, size: '24pt' },
+          { tab: true },
+          { text: 'ค่า', size: '24pt' },
+        ],
+      },
+      {
+        fonts,
+        base: baseFont,
+        dictionary: [],
+        contentLeft: 85.04,
+        contentWidth: 453.54,
+        anchors: createAnchorTable(),
+        path: 'blocks[0]',
+      },
+    )
+    const tabLeader = layout.lines[0]!.shapes.find((s) => s.kind === 'line' && s.dash !== undefined)
+    expect(tabLeader).toBeDefined()
+    if (tabLeader && tabLeader.kind === 'line') {
+      // Uses paragraph base font (16pt THSarabunNew -> 0.56pt), not 24pt run (0.84pt)
+      expect(tabLeader.y1).toBeCloseTo(0.56, 4)
+      expect(tabLeader.y2).toBeCloseTo(0.56, 4)
+    }
+  })
 })

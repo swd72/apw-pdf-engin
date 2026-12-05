@@ -221,7 +221,7 @@ export const pageCountRunSchema = z.object({ pageCount: z.literal(true) })
 
 export const inlineSchema: z.ZodType<Inline> = z.any().superRefine((val, ctx) => {
   if (!val || typeof val !== 'object') {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Expected inline object' })
+    ctx.addIssue({ code: 'custom', message: 'Expected inline object' })
     return
   }
   const schema =
@@ -241,13 +241,17 @@ export const inlineSchema: z.ZodType<Inline> = z.any().superRefine((val, ctx) =>
                   ? pageCountRunSchema
                   : null
   if (!schema) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Unknown inline run kind' })
+    ctx.addIssue({ code: 'custom', message: 'Unknown inline run kind' })
     return
   }
   const parsed = schema.safeParse(val)
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
-      ctx.addIssue(issue)
+      ctx.addIssue({
+        code: 'custom',
+        path: issue.path,
+        message: issue.message,
+      })
     }
   }
 })
@@ -355,9 +359,15 @@ export interface SignatureBlock {
   minLinesBefore?: number
 }
 
+/**
+ * Vertical spacer block. `height` accepts a Length, `{ lines: number }`, or
+ * `'fill'` (expands in top-level flow so following blocks end flush with the
+ * bottom margin; multiple `'fill'` spacers on the same page split free space
+ * equally; treated as `0` inside table cells and column blocks).
+ */
 export interface SpacerBlock {
   type: 'spacer'
-  height: Length | { lines: number }
+  height: Length | { lines: number } | 'fill'
 }
 
 export interface LineBlock {
@@ -512,7 +522,7 @@ export const spacerLinesSchema = z.object({ lines: z.number().positive() })
 
 export const spacerBlockSchema = z.object({
   type: z.literal('spacer'),
-  height: z.union([lengthSchema, spacerLinesSchema]),
+  height: z.union([lengthSchema, spacerLinesSchema, z.literal('fill')]),
 })
 
 export const lineBlockSchema = z.object({
@@ -693,13 +703,14 @@ export interface TemplateDef {
   build?(input: unknown): { doc: DocumentDef; data: unknown }
 }
 
-export function formatZodPath(path: (string | number)[]): string {
+export function formatZodPath(path: readonly PropertyKey[]): string {
   let out = ''
   for (const seg of path) {
     if (typeof seg === 'number') {
       out += `[${seg}]`
     } else {
-      out += out ? `.${seg}` : seg
+      const key = typeof seg === 'symbol' ? seg.toString() : seg
+      out += out ? `.${key}` : key
     }
   }
   return out

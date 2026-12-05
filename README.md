@@ -221,7 +221,8 @@ APW_PDF_TEMPLATE_DIR="C:/project/apw-pdf-engin/saved-templates" npx pnpm@9 --fil
 - `columns`: แบ่งคอลัมน์ซ้าย-ขวา เช่น ที่หนังสือและสถานที่ตั้งส่วนราชการในหนังสือภายนอก
 - `table`: ตารางข้อมูล รองรับ `columns` (% หรือความยาว), `header`, `repeatHeader: true` เมื่อตารางข้ามหน้า, เส้นขอบและ padding
 - `signature`: บล็อกลงนาม (`name`, `positions`, `startAt`, `linesBefore`, `minLinesBefore: 3` ป้องกันลายเซ็นหลุดเดี่ยวไปหน้าถัดไป, `image`)
-- `spacer`, `line`, `pageBreak`, `each` (วนลูปอาร์เรย์), `if` (เงื่อนไขปลอดภัย ไม่ใช้ `eval`)
+- `spacer`: เว้นระยะแนวตั้ง กำหนด `height` เป็นความยาว (เช่น `"12pt"`), `{ "lines": 2 }`, หรือ `"fill"` (ขยายเต็มพื้นที่ว่างที่เหลือในหน้าเพื่อดันบล็อกถัดไปให้ชิดขอบล่าง; หากมี `"fill"` หลายตัวในหน้าเดียวกันจะแบ่งพื้นที่เท่า ๆ กัน; หากบล็อกถัดไปไม่พอดีหน้าหรืออยู่ในเซลล์ตาราง/คอลัมน์จะมีค่าเป็น `0`)
+- `line`, `pageBreak`, `each` (วนลูปอาร์เรย์), `if` (เงื่อนไขปลอดภัย ไม่ใช้ `eval`)
 
 ### ตัวกรองข้อมูล (Filters)
 - `{{date | thaiDate:'long'}}` → `31 ตุลาคม 2569` (`'short'` เดือนย่อ `31 ต.ค. 69`, `'monthYear'` เดือนและปี `ตุลาคม 2569`)
@@ -349,3 +350,98 @@ pnpm publish -r
 ```
 
 > **หมายเหตุ:** ก่อนเผยแพร่เวอร์ชันถัดไปทุกครั้ง ให้ปรับเลข `"version"` ใน `packages/*/package.json` ให้เรียบร้อยก่อนรัน `pnpm publish -r` (`pnpm` จะแปลง dependency ที่เป็น `"workspace:*"` ให้เป็นเลขเวอร์ชันจริงใน tarball โดยอัตโนมัติขณะ publish)
+
+---
+
+## Embedding the designer (`@apw-pdf/designer`)
+
+`@apw-pdf/designer` ships the visual + JSON template editor as an embeddable React component (`<TemplateDesigner>`) with storage delegated to the host application (`value` + `onSave`). All CSS rules are scoped under `.apw-designer` so they do not leak into host styles (e.g. Tailwind Preflight).
+
+### 1. Pack and install via `file:` tarballs
+
+From this repository, pack the 6 browser/designer tarballs and runtime assets into a directory (for example `../consumer-vendor`):
+
+```bash
+pnpm pack:consumer ../consumer-vendor
+```
+
+This builds all packages and writes:
+
+- `apw-pdf-core-0.1.0.tgz`
+- `apw-pdf-fonts-0.1.0.tgz`
+- `apw-pdf-pdf-0.1.0.tgz`
+- `apw-pdf-react-0.1.0.tgz`
+- `apw-pdf-templates-0.1.0.tgz`
+- `apw-pdf-designer-0.1.0.tgz`
+- `assets/fonts/*.ttf`
+- `assets/harfbuzz-subset.wasm`
+- `assets/garuda-placeholder.png`
+
+Copy the tarballs into your consumer repo (e.g. `vendor/apw-pdf/`) and install them using `file:` dependencies in `package.json`:
+
+```json
+{
+  "dependencies": {
+    "@apw-pdf/core": "file:./vendor/apw-pdf/apw-pdf-core-0.1.0.tgz",
+    "@apw-pdf/fonts": "file:./vendor/apw-pdf/apw-pdf-fonts-0.1.0.tgz",
+    "@apw-pdf/pdf": "file:./vendor/apw-pdf/apw-pdf-pdf-0.1.0.tgz",
+    "@apw-pdf/react": "file:./vendor/apw-pdf/apw-pdf-react-0.1.0.tgz",
+    "@apw-pdf/templates": "file:./vendor/apw-pdf/apw-pdf-templates-0.1.0.tgz",
+    "@apw-pdf/designer": "file:./vendor/apw-pdf/apw-pdf-designer-0.1.0.tgz"
+  }
+}
+```
+
+### 2. Copy static assets to `public/`
+
+Copy `assets/fonts/*.ttf` to `public/fonts/`, `assets/harfbuzz-subset.wasm` to `public/harfbuzz-subset.wasm`, and (if using `asset:garuda`) `assets/garuda-placeholder.png` to `public/assets/garuda-placeholder.png`.
+
+### 3. Vite configuration (`optimizeDeps.exclude`)
+
+Exclude `harfbuzzjs` from Vite dependency pre-bundling in `vite.config.ts`:
+
+```ts
+export default defineConfig({
+  optimizeDeps: {
+    exclude: ['harfbuzzjs'],
+  },
+})
+```
+
+### 4. Stylesheet, pdf.js worker setup, and mounting `<TemplateDesigner>`
+
+Import `@apw-pdf/designer/styles.css` and configure `GlobalWorkerOptions.workerSrc` once at app startup (or before mounting the designer):
+
+```tsx
+import { GlobalWorkerOptions } from 'pdfjs-dist'
+import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import '@apw-pdf/designer/styles.css'
+import { TemplateDesigner, type TemplateRecord } from '@apw-pdf/designer'
+
+GlobalWorkerOptions.workerSrc = workerSrc
+
+export function TemplateEditorPage({
+  record,
+  onSave,
+}: {
+  record: TemplateRecord
+  onSave: (next: TemplateRecord) => Promise<void>
+}) {
+  return (
+    <div style={{ height: '100vh' }}>
+      <TemplateDesigner
+        value={record}
+        onSave={onSave}
+        readOnlyName
+        fontBaseUrl="/fonts"
+        wasmUrl="/harfbuzz-subset.wasm"
+        assetBaseUrl="/assets"
+        // Optional: map `asset:<code>` keys to URLs (overrides default garuda placeholder)
+        assets={{ garuda: '/api/assets/garuda', logo: '/api/assets/logo' }}
+      />
+    </div>
+  )
+}
+```
+
+Pass `assets?: Record<string, string>` to override or add `asset:<code>` image URLs (merged over `{ garuda: '<assetBaseUrl>/garuda-placeholder.png' }`, where host values win).

@@ -2,8 +2,7 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { GlobalWorkerOptions } from 'pdfjs-dist'
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import './ui/tokens.css'
-import './ui/ui.css'
+import '@apw-pdf/designer/styles.css'
 import { App } from './App.js'
 
 GlobalWorkerOptions.workerSrc = workerSrc
