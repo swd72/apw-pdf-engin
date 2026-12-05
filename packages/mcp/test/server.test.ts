@@ -10,6 +10,7 @@ import {
   formatToolError,
   getSchemaGuide,
   resolveInside,
+  resolveServerOptionsFromEnv,
   runStdioServer,
   validatePdfFileName,
 } from '../src/index.js'
@@ -49,7 +50,7 @@ describe('@apw-pdf/mcp server and tools', () => {
     await fs.rm(tmpRoot, { recursive: true, force: true })
   })
 
-  it('listTools returns all 7 tools', async () => {
+  it('listTools returns all 7 tools with complete boolean annotations', async () => {
     const res = await client.listTools()
     const names = res.tools.map((t) => t.name)
     expect(names).toEqual([
@@ -61,6 +62,100 @@ describe('@apw-pdf/mcp server and tools', () => {
       'render_page_png',
       'save_template',
     ])
+
+    for (const tool of res.tools) {
+      expect(tool.title).toBeTruthy()
+      expect(tool.annotations).toBeDefined()
+      expect(typeof tool.annotations?.readOnlyHint).toBe('boolean')
+      expect(typeof tool.annotations?.destructiveHint).toBe('boolean')
+      expect(typeof tool.annotations?.idempotentHint).toBe('boolean')
+      expect(typeof tool.annotations?.openWorldHint).toBe('boolean')
+
+      const props = (tool.inputSchema.properties ?? {}) as Record<
+        string,
+        { description?: string }
+      >
+      for (const [propName, propSchema] of Object.entries(props)) {
+        expect(
+          propSchema.description,
+          `${tool.name}.${propName} should have a description`,
+        ).toBeTruthy()
+      }
+    }
+
+    const byName = Object.fromEntries(res.tools.map((t) => [t.name, t.annotations]))
+    expect(byName.describe_schema).toMatchObject({
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    })
+    expect(byName.list_templates).toMatchObject({
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    })
+    expect(byName.get_template).toMatchObject({
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    })
+    expect(byName.validate_document).toMatchObject({
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    })
+    expect(byName.render_page_png).toMatchObject({
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    })
+    expect(byName.render_pdf).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: false,
+    })
+    expect(byName.save_template).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    })
+  })
+
+  it('sets openWorldHint dynamically on render tools when allowRemoteImages is configured', async () => {
+    const remoteServer = await createServer({
+      outputDir,
+      templateDir,
+      allowRemoteImages: ['example.com'],
+    })
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair()
+    const remoteClient = new Client({ name: 'remote-test-client', version: '1.0.0' })
+    await Promise.all([
+      remoteServer.connect(serverTransport),
+      remoteClient.connect(clientTransport),
+    ])
+
+    try {
+      const res = await remoteClient.listTools()
+      const byName = Object.fromEntries(res.tools.map((t) => [t.name, t.annotations]))
+      expect(byName.render_pdf?.openWorldHint).toBe(true)
+      expect(byName.render_page_png?.openWorldHint).toBe(true)
+      expect(byName.describe_schema?.openWorldHint).toBe(false)
+      expect(byName.list_templates?.openWorldHint).toBe(false)
+      expect(byName.get_template?.openWorldHint).toBe(false)
+      expect(byName.validate_document?.openWorldHint).toBe(false)
+      expect(byName.save_template?.openWorldHint).toBe(false)
+    } finally {
+      await remoteClient.close()
+      await remoteServer.close()
+    }
   })
 
   it('render_pdf renders memo example into outputDir with pageCount 1', async () => {
@@ -345,5 +440,78 @@ describe('@apw-pdf/mcp server and tools', () => {
     expect(await renderPng(example)).toBe(base)
     const spaced = await renderPng({ ...example, paragraphSpacing: '12pt' })
     expect(spaced).not.toBe(base)
+  })
+
+  it('handles missing/malformed saved templates, out-of-range PNG pages, resource listing, and env config cleanly', async () => {
+    // Missing saved template returns SCHEMA_INVALID (not INTERNAL_ERROR)
+    const missingTool = await client.callTool({
+      name: 'get_template',
+      arguments: { name: 'does-not-exist' },
+    })
+    expect(missingTool.isError).toBe(true)
+    const missingText = (missingTool.content as Array<{ text: string }>)[0]!.text
+    expect(missingText).toContain('SCHEMA_INVALID')
+    expect(missingText).toContain('Unknown template: does-not-exist')
+    expect(missingText).not.toContain(templateDir)
+
+    // Malformed JSON saved template returns SCHEMA_INVALID
+    await fs.writeFile(path.join(templateDir, 'broken.json'), '{bad json', 'utf8')
+    const brokenTool = await client.callTool({
+      name: 'get_template',
+      arguments: { name: 'broken' },
+    })
+    expect(brokenTool.isError).toBe(true)
+    expect((brokenTool.content as Array<{ text: string }>)[0]!.text).toContain(
+      'SCHEMA_INVALID',
+    )
+
+    // Saved template shows up in resources/list and can be read via resources/read
+    await client.callTool({
+      name: 'save_template',
+      arguments: {
+        name: 'listed-memo',
+        template: memo.document as unknown as Record<string, unknown>,
+      },
+    })
+    const resourcesRes = await client.listResources()
+    const uris = resourcesRes.resources.map((r) => r.uri)
+    expect(uris).toContain('apw-pdf://standards')
+    expect(uris).toContain('apw-pdf://templates/memo')
+    expect(uris).toContain('apw-pdf://templates/listed-memo')
+
+    const savedRes = await client.readResource({
+      uri: 'apw-pdf://templates/listed-memo',
+    })
+    expect((savedRes.contents[0] as { text: string }).text).toContain(
+      'listed-memo',
+    )
+
+    // Out-of-range page number returns SCHEMA_INVALID with page count info
+    const badPage = await client.callTool({
+      name: 'render_page_png',
+      arguments: {
+        templateName: 'memo',
+        data: memo.example as Record<string, unknown>,
+        page: 99,
+      },
+    })
+    expect(badPage.isError).toBe(true)
+    const badPageText = (badPage.content as Array<{ text: string }>)[0]!.text
+    expect(badPageText).toContain('SCHEMA_INVALID')
+    expect(badPageText).toContain('exceeds document page count')
+
+    // Env options helper parses optional fields cleanly
+    const envOpts = resolveServerOptionsFromEnv({
+      APW_PDF_OUTPUT_DIR: outputDir,
+      APW_PDF_TEMPLATE_DIR: templateDir,
+      APW_PDF_IMAGE_BASE_DIR: tmpRoot,
+      APW_PDF_ALLOW_REMOTE_IMAGES: 'example.com, cdn.example.org ',
+    })
+    expect(envOpts).toEqual({
+      outputDir: path.resolve(outputDir),
+      templateDir: path.resolve(templateDir),
+      imageBaseDir: path.resolve(tmpRoot),
+      allowRemoteImages: ['example.com', 'cdn.example.org'],
+    })
   })
 })

@@ -1,6 +1,6 @@
 {
   "name": "@apw-pdf/core",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Runtime-agnostic Thai PDF layout engine with HarfBuzz shaping, Intl.Segmenter word breaking, and Thai justification.",
   "keywords": [
     "pdf",
@@ -46,6 +46,6 @@
   },
   "dependencies": {
     "harfbuzzjs": "1.6.4",
-    "zod": "^3.25.0"
+    "zod": "^4.6.6"
   }
 }

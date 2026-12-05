@@ -15,6 +15,7 @@ export {
 } from './tools.js'
 export {
   createServer,
+  resolveServerOptionsFromEnv,
   runStdioServer,
   type ServerOptions,
 } from './server.js'

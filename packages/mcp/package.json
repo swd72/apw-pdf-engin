@@ -1,6 +1,6 @@
 {
   "name": "@apw-pdf/mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Model Context Protocol (MCP) server for generating and previewing Thai government PDF documents with @apw-pdf.",
   "keywords": [
     "pdf",
@@ -59,12 +59,12 @@
     "@apw-pdf/raster": "workspace:*",
     "@apw-pdf/templates": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.20.0",
-    "zod": "^3.25.0"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@types/node": "^22.13.10",
     "tsup": "^8.5.0",
     "typescript": "^5.9.0",
-    "vitest": "^3.2.0"
+    "vitest": "^4.1.12"
   }
 }
